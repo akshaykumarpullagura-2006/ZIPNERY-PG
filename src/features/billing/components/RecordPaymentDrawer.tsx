@@ -9,19 +9,37 @@ import { newKey } from '../../../lib/api';
 import { useAsync, useMutation } from '../../../lib/hooks';
 import { fmtDate, inr, isoDate } from '../../../lib/format';
 import { Button, Drawer, ErrorBanner, Field, Input, Select, Textarea } from '../../../components/ui';
+import { useAuth } from '../../access/useAuth';
+import { useBuilding } from '../../access/useBuilding';
+import { WhatsAppShareModal } from '../../../components/WhatsAppShareModal';
+import { buildPaymentReceiptWhatsAppMessage } from '../../../lib/whatsapp';
+import { formatResidentCode } from '../../../lib/residentCode';
 import { listResidentOpenCharges, recordPayment } from '../api';
 import { applyDiscount } from '../../residents/api';
 import type { ChargeBalance } from '../types';
 import { ResidentSelect } from './ResidentSelect';
 
+export interface RecordPaymentResidentTarget {
+  id: string;
+  full_name: string;
+  phone?: string;
+  resident_code?: string | null;
+  room_number?: string | null;
+  bed_label?: string | null;
+}
+
 export function RecordPaymentDrawer({ open, resident, onClose, onDone }: {
   open: boolean;
   /** Pre-selected resident; null shows a resident picker. */
-  resident: { id: string; full_name: string } | null;
+  resident: RecordPaymentResidentTarget | null;
   onClose: () => void;
   onDone: (m: string) => void;
 }) {
-  const [rid, setRid] = useState<{ id: string; full_name: string } | null>(resident);
+  const { staff, access } = useAuth();
+  const { building } = useBuilding();
+  const businessName = staff?.tenant_name || access?.owned_tenant?.business_name || building?.name || 'PG Living';
+
+  const [rid, setRid] = useState<RecordPaymentResidentTarget | null>(resident);
   const target = resident ?? rid;
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('upi');
@@ -34,6 +52,17 @@ export function RecordPaymentDrawer({ open, resident, onClose, onDone }: {
   const [giveDiscount, setGiveDiscount] = useState(false);
   const [discountAmount, setDiscountAmount] = useState('');
   const [discountReason, setDiscountReason] = useState('Payment discount / concession');
+
+  // WhatsApp receipt post-payment modal state
+  const [whatsappShare, setWhatsappShare] = useState<{
+    open: boolean;
+    message: string;
+    name: string;
+    phone?: string;
+    code?: string | null;
+    room?: string | null;
+    doneText: string;
+  } | null>(null);
 
   const charges = useAsync(
     () => (target ? listResidentOpenCharges(target.id) : Promise.resolve([] as ChargeBalance[])),
@@ -99,17 +128,51 @@ export function RecordPaymentDrawer({ open, resident, onClose, onDone }: {
     m.setError(null);
     onClose();
   };
+
   const save = async () => {
     const r: any = await m.run();
     if (r) {
       setKey(newKey());
-      reset();
       if (r.isDiscountOnly) {
+        reset();
         onDone(`₹${r.discountAmount} discount applied. Dues settled without adding to profit/income.`);
+        onClose();
       } else {
         const advance = Number(r.unallocated) > 0 ? ` · ${inr(r.unallocated)} kept as advance` : '';
         const discText = r.discountAmount > 0 ? ` (₹${r.discountAmount} discount applied)` : '';
-        onDone(`Payment saved · Receipt ${r.receipt_number}${advance}${discText}`);
+        const doneText = `Payment saved · Receipt ${r.receipt_number}${advance}${discText}`;
+
+        // Compute next due date (1st of next month)
+        const d = new Date();
+        d.setMonth(d.getMonth() + 1);
+        d.setDate(1);
+        const nextDue = d.toISOString().slice(0, 10);
+        const remaining = Math.max(0, due - (Number(amount || 0) + discNum));
+
+        const waMsg = buildPaymentReceiptWhatsAppMessage({
+          businessName,
+          residentName: target!.full_name,
+          residentCode: target?.resident_code,
+          amount: Number(amount || 0),
+          paymentMethod: method,
+          receiptNumber: r.receipt_number,
+          transactionReference: ref || null,
+          paidAt: date,
+          remainingBalance: remaining,
+          nextDueDate: nextDue,
+          advanceAmount: Number(r.unallocated || 0),
+        });
+
+        // Trigger WhatsApp receipt dialog
+        setWhatsappShare({
+          open: true,
+          message: waMsg,
+          name: target!.full_name,
+          phone: target?.phone,
+          code: target?.resident_code,
+          room: target?.room_number ? `Room ${target.room_number}` : undefined,
+          doneText,
+        });
       }
     }
   };
@@ -130,13 +193,35 @@ export function RecordPaymentDrawer({ open, resident, onClose, onDone }: {
   );
 
   return (
-    <Drawer open={open} onClose={close} title="Record payment" footer={footer}>
-      <ErrorBanner error={m.error} />
-      {resident ? (
-        <p className="font-medium">{resident.full_name}</p>
-      ) : (
-        <ResidentSelect value={rid?.id ?? ''} onChange={(id, name) => setRid(id ? { id, full_name: name } : null)} />
-      )}
+    <>
+      <Drawer open={open && !whatsappShare?.open} onClose={close} title="Record payment" footer={footer}>
+        <ErrorBanner error={m.error} />
+        {resident ? (
+          <p className="font-medium text-sm text-[#30271F] flex items-center gap-2">
+            <span>{resident.full_name}</span>
+            <span className="font-mono text-xs px-2 py-0.5 rounded bg-[#EBF0E6] text-[#343B2B] border border-[#CAD7BF]">
+              {formatResidentCode(resident)}
+            </span>
+          </p>
+        ) : (
+          <ResidentSelect
+            value={rid?.id ?? ''}
+            onChange={(id, name, item) =>
+              setRid(
+                id
+                  ? {
+                      id,
+                      full_name: name,
+                      phone: item?.phone,
+                      resident_code: item?.resident_code,
+                      room_number: item?.room_number,
+                      bed_label: item?.bed_label,
+                    }
+                  : null,
+              )
+            }
+          />
+        )}
       {target && (
         <div className="rounded-lg bg-subtle p-3 text-[13px]">
           <div className="flex justify-between mb-2">
@@ -279,5 +364,33 @@ export function RecordPaymentDrawer({ open, resident, onClose, onDone }: {
 
       <Field label="Notes">{(id) => <Textarea id={id} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
     </Drawer>
+
+    {whatsappShare && (
+      <WhatsAppShareModal
+        open={whatsappShare.open}
+        title="Payment Receipt Ready!"
+        subtitle="Send official payment confirmation and receipt directly via WhatsApp"
+        recipientName={whatsappShare.name}
+        recipientPhone={whatsappShare.phone}
+        residentCode={whatsappShare.code}
+        roomInfo={whatsappShare.room}
+        defaultMessage={whatsappShare.message}
+        onClose={() => {
+          const text = whatsappShare.doneText;
+          setWhatsappShare(null);
+          reset();
+          onDone(text);
+          onClose();
+        }}
+        onSent={(msg) => {
+          const text = whatsappShare.doneText;
+          setWhatsappShare(null);
+          reset();
+          onDone(`${text} · ${msg}`);
+          onClose();
+        }}
+      />
+    )}
+  </>
   );
 }

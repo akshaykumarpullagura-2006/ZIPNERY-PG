@@ -1,16 +1,24 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Users, UtensilsCrossed } from 'lucide-react';
 import { useBuilding } from '../access/useBuilding';
 import { Tabs } from '../../components/ui';
 import { BuildingPicker } from '../../components/BuildingPicker';
 import { SectionPromoBanner } from '../../components/SectionPromoBanner';
 import { MealReviews } from './components/MealReviews';
-import { TodayHeadcount } from './components/TodayHeadcount';
 import { WeekPlanner } from './components/WeekPlanner';
+import { TodayHeadcountModal } from './components/TodayHeadcountModal';
 
 export default function Food() {
   const { buildingId } = useBuilding();
-  const [tab, setTab] = useState<'today' | 'week' | 'reviews'>('today');
+  const [tab, setTab] = useState<'week' | 'reviews'>('week');
+  const [headcountOpen, setHeadcountOpen] = useState(false);
+
+  useEffect(() => {
+    if (window.location.hash === '#headcount' || window.location.hash === '#today') {
+      setHeadcountOpen(true);
+    }
+  }, []);
+
   return (
     <>
       <SectionPromoBanner
@@ -27,7 +35,7 @@ export default function Food() {
         }}
         secondaryAction={{
           label: 'Headcount Summary',
-          onClick: () => setTab('today'),
+          onClick: () => setHeadcountOpen(true),
           icon: Users,
         }}
       />
@@ -36,19 +44,24 @@ export default function Food() {
         value={tab}
         onChange={setTab}
         tabs={[
-          { id: 'today', label: 'Today & headcount' },
           { id: 'week', label: 'Weekly menu planner' },
           { id: 'reviews', label: 'Reviews & ratings' },
         ]}
       />
       {buildingId &&
-        (tab === 'today' ? (
-          <TodayHeadcount buildingId={buildingId} />
-        ) : tab === 'week' ? (
+        (tab === 'week' ? (
           <WeekPlanner buildingId={buildingId} />
         ) : (
           <MealReviews buildingId={buildingId} />
         ))}
+
+      {buildingId && (
+        <TodayHeadcountModal
+          open={headcountOpen}
+          onClose={() => setHeadcountOpen(false)}
+          buildingId={buildingId}
+        />
+      )}
     </>
   );
 }

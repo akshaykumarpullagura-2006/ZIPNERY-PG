@@ -8,7 +8,7 @@
  */
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Clock, ListFilter, RotateCcw } from 'lucide-react';
+import { AlertOctagon, CheckCircle2, Clock, ListFilter, RotateCcw } from 'lucide-react';
 import { useAsync } from '../../../lib/hooks';
 import { addDays, fmtDate, inr, isoDate, label } from '../../../lib/format';
 import { cx } from '../../../lib/cx';
@@ -48,10 +48,29 @@ export function ResPayments({ p }: { p: ResidentProfile }) {
   const charges = useMemo(() => (dues.data ?? []).filter((c) => !from || c.due_date >= from), [dues.data, from]);
   const payments = useMemo(() => (pays.data ?? []).filter((x) => !from || x.paid_at.slice(0, 10) >= from), [pays.data, from]);
   const allCharges = dues.data ?? [];
+  const openFines = useMemo(
+    () =>
+      allCharges.filter(
+        (c) => c.charge_type === 'late_fee' && Number(c.balance) > 0 && c.status !== 'waived' && c.status !== 'cancelled',
+      ),
+    [allCharges],
+  );
+  const fineCount = openFines.length;
+  const totalFines = useMemo(() => openFines.reduce((s, c) => s + Number(c.balance), 0), [openFines]);
   const total = openCharges(allCharges).reduce((s, c) => s + Number(c.balance), 0);
   const next = nextRentDue(allCharges, p.monthly_rent);
   const advance = advanceBalance(pays.data ?? []);
   const upcoming = openCharges(allCharges).sort((a, b) => a.due_date.localeCompare(b.due_date));
+
+  const tabs: { id: Tab; label: string; badge?: number }[] = useMemo(
+    () => [
+      { id: 'overview', label: 'Overview' },
+      { id: 'rent', label: 'Rent' },
+      { id: 'other', label: fineCount > 0 ? 'Fines & Other' : 'Other Charges', badge: fineCount },
+      { id: 'history', label: 'History' },
+    ],
+    [fineCount],
+  );
 
   const filterButton = (
     <div className="relative">
@@ -104,19 +123,54 @@ export function ResPayments({ p }: { p: ResidentProfile }) {
         </div>
       </section>
 
+      {fineCount > 0 && (
+        <section className="mb-4 rounded-xl border border-rose-200 bg-rose-50/95 p-3.5 flex items-start justify-between gap-3 shadow-xs">
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="size-9 rounded-lg bg-rose-600 text-white grid place-items-center shrink-0 shadow-xs">
+              <AlertOctagon className="size-5" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded border border-rose-300">
+                  Penalty Notice
+                </span>
+                <span className="text-[13px] font-bold text-rose-950">
+                  {fineCount === 1 ? '1 fine imposed' : `${fineCount} fines imposed`} ({inr(totalFines, true)} total)
+                </span>
+              </div>
+              <p className="text-[12px] text-rose-900 mt-0.5 line-clamp-2">
+                {openFines.map((f) => f.description).join(' · ')}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTab('other')}
+            className="text-[12px] font-bold text-rose-700 hover:text-rose-900 underline shrink-0 cursor-pointer pt-0.5"
+          >
+            View Fines
+          </button>
+        </section>
+      )}
+
       <div role="tablist" className="resident-tablist flex overflow-x-auto border-b border-[var(--resident-line)]">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button
             key={t.id}
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
             className={cx(
-              'resident-tab flex-1 px-2 py-2.5 text-[13px] whitespace-nowrap border-b-2 -mb-px cursor-pointer',
+              'resident-tab flex-1 px-2 py-2.5 text-[13px] whitespace-nowrap border-b-2 -mb-px cursor-pointer flex items-center justify-center gap-1.5',
               tab === t.id ? 'resident-tab--active font-medium' : '',
             )}
           >
-            {t.label}
+            <span>{t.label}</span>
+            {t.badge && t.badge > 0 ? (
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-300">
+                {t.badge}
+              </span>
+            ) : null}
           </button>
         ))}
       </div>
@@ -240,25 +294,40 @@ function ChargeList({ rows, showType }: { rows: MyCharge[]; showType?: boolean }
   return (
     <ul className="divide-y divide-line">
       {rows.map((c) => {
+        const isFine = c.charge_type === 'late_fee';
         const overdue = c.status !== 'paid' && c.status !== 'waived' && c.due_date < today;
         return (
-          <li key={c.id} className="flex items-center gap-3 py-3">
-            <span className="size-9 rounded-xl bg-bad-bg text-bad grid place-items-center shrink-0">
-              <Clock className="size-4" aria-hidden />
+          <li key={c.id} className={cx('flex items-center gap-3 py-3 transition-colors', isFine && 'bg-rose-50/40 -mx-4 px-4 rounded-xl')}>
+            <span
+              className={cx(
+                'size-9 rounded-xl grid place-items-center shrink-0',
+                isFine ? 'bg-rose-100 text-rose-600 border border-rose-200' : 'bg-bad-bg text-bad',
+              )}
+            >
+              {isFine ? <AlertOctagon className="size-4.5" aria-hidden /> : <Clock className="size-4" aria-hidden />}
             </span>
             <span className="flex-1 min-w-0">
-              <span className="block text-[14px] font-medium truncate">{c.description}</span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="block text-[14px] font-medium truncate">{c.description}</span>
+                {isFine && (
+                  <span className="text-[10px] font-bold uppercase tracking-wide bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded border border-rose-300">
+                    Fine / Penalty
+                  </span>
+                )}
+              </div>
               <span className="text-[12px] text-muted">
-                {showType ? `${label(c.charge_type)} · ` : ''}Due on {fmtDate(c.due_date)}
+                {showType && !isFine ? `${label(c.charge_type)} · ` : ''}Due on {fmtDate(c.due_date)}
                 {Number(c.paid_amount) > 0 && Number(c.balance) > 0 ? ` · ${inr(c.balance)} left` : ''}
               </span>
             </span>
             <span className="text-right">
-              <span className="block tabular text-[14px] font-medium">{inr(c.amount)}</span>
+              <span className={cx('block tabular text-[14px] font-medium', isFine && 'text-rose-700 font-bold')}>{inr(c.amount)}</span>
               {c.status === 'paid' || c.status === 'waived' ? (
                 <Badge status={c.status} />
               ) : (
-                <span className="text-[12px] font-medium text-bad">{overdue ? 'Overdue' : 'Due'}</span>
+                <span className={cx('text-[12px] font-medium', isFine ? 'text-rose-600 font-semibold' : 'text-bad')}>
+                  {isFine ? 'Fine Unpaid' : overdue ? 'Overdue' : 'Due'}
+                </span>
               )}
             </span>
           </li>

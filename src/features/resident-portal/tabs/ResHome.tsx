@@ -4,7 +4,17 @@
  */
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, FileText, Megaphone, MessageSquareWarning, Receipt, Ticket, UtensilsCrossed, type LucideIcon } from 'lucide-react';
+import {
+  AlertOctagon,
+  ChevronRight,
+  FileText,
+  Megaphone,
+  MessageSquareWarning,
+  Receipt,
+  Ticket,
+  UtensilsCrossed,
+  type LucideIcon,
+} from 'lucide-react';
 import { useAsync } from '../../../lib/hooks';
 import { fmtDate, fmtDateTime, inr, isoDate } from '../../../lib/format';
 import { cx } from '../../../lib/cx';
@@ -13,6 +23,7 @@ import { MEALS } from '../../kitchen/meals';
 import { listLatestNotices, listMenuSummary, listMyCharges } from '../api';
 import { nextRentDue, openCharges } from '../money';
 import type { ResidentProfile } from '../types';
+import { formatResidentCode } from '../../../lib/residentCode';
 import { BrandHeader } from '../ui/Headers';
 import { SideMenu } from '../ui/SideMenu';
 import { PaySheet } from './PaySheet';
@@ -40,6 +51,10 @@ export function ResHome({ p }: { p: ResidentProfile }) {
   const menu = useAsync(() => listMenuSummary(today), [today]);
   const notices = useAsync(() => listLatestNotices(), []);
   const charges = dues.data ?? [];
+  const openFines = charges.filter(
+    (c) => c.charge_type === 'late_fee' && Number(c.balance) > 0 && c.status !== 'waived' && c.status !== 'cancelled',
+  );
+  const totalFineAmount = openFines.reduce((s, c) => s + Number(c.balance), 0);
   const outstanding = openCharges(charges).reduce((s, c) => s + Number(c.balance), 0);
   const next = nextRentDue(charges, p.monthly_rent);
   const meal = MEALS[nextMealIndex()];
@@ -60,7 +75,7 @@ export function ResHome({ p }: { p: ResidentProfile }) {
               <span className="block text-[13px] font-semibold text-[#30271F] truncate">Room {p.room_number} · Bed {p.bed_label}</span>
               <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                 <span className="font-mono text-[11px] font-bold text-[#343B2B] bg-[#EBF0E6] px-1.5 py-0.5 rounded border border-[#CAD7BF]">
-                  {p.resident_code || ('RES-' + String(p.resident_id).replace(/-/g, '').slice(0, 6).toUpperCase())}
+                  {formatResidentCode(p)}
                 </span>
                 <span className="text-[12px] text-[#77736B] truncate">{p.building_name} · {p.business_name}</span>
               </div>
@@ -69,6 +84,51 @@ export function ResHome({ p }: { p: ResidentProfile }) {
           </div>
         </div>
       </section>
+
+      {openFines.length > 0 && (
+        <section className="mb-4 rounded-2xl border-2 border-rose-300 bg-gradient-to-br from-rose-50 via-white to-amber-50/70 p-4 shadow-sm animate-in fade-in slide-in-from-top-2 duration-300">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <span className="size-10 rounded-xl bg-rose-600 text-white grid place-items-center shrink-0 shadow-xs">
+                <AlertOctagon className="size-5" aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700 bg-rose-100/90 px-2 py-0.5 rounded-full border border-rose-200">
+                    Fine Imposed
+                  </span>
+                  <span className="text-[12px] font-semibold text-rose-800">
+                    Action Required
+                  </span>
+                </div>
+                <p className="text-[15px] font-bold text-ink mt-1 truncate">
+                  {openFines.length === 1 ? openFines[0].description : `${openFines.length} Penalties Imposed`}
+                </p>
+                <p className="text-[12.5px] text-ink-2 mt-0.5">
+                  Management fine: <span className="font-bold text-rose-700 tabular">{inr(totalFineAmount, true)}</span>
+                  {openFines[0]?.due_date ? ` · Due by ${fmtDate(openFines[0].due_date)}` : ''}
+                </p>
+              </div>
+            </div>
+            <Button
+              className="shrink-0 bg-rose-600 hover:bg-rose-700 text-white font-semibold text-[13px] px-3.5 py-2 rounded-xl shadow-xs"
+              onClick={() => setPay(true)}
+            >
+              Pay Fine
+            </Button>
+          </div>
+          {openFines.length > 1 && (
+            <ul className="mt-3 pt-2.5 border-t border-rose-200/80 space-y-1.5 text-[12.5px]">
+              {openFines.map((f) => (
+                <li key={f.id} className="flex items-center justify-between text-ink-2">
+                  <span className="truncate pr-2 font-medium">• {f.description}</span>
+                  <span className="font-bold text-rose-700 tabular shrink-0">{inr(f.balance, true)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section className="resident-due-card rounded-2xl p-4">
         <Async state={dues} rows={2}>

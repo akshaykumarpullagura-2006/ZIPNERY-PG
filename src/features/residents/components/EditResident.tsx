@@ -7,7 +7,7 @@ import { ApiError } from '../../../lib/api';
 import { useMutation } from '../../../lib/hooks';
 import { label } from '../../../lib/format';
 import { Button, Drawer, ErrorBanner, Field, Input } from '../../../components/ui';
-import { updateResident } from '../api';
+import { checkContactRegistered, updateResident } from '../api';
 import type { ResidentDetails } from '../types';
 import { EMAIL_RE, PHONE_RE } from '../../../lib/validation';
 
@@ -22,6 +22,10 @@ export function EditResident({ data, onClose, onSaved }: { data: ResidentDetails
     if (f.email && !EMAIL_RE.test(f.email)) throw new ApiError('VALIDATION_ERROR', 'Enter a valid email');
     if (f.full_name.trim().length < 2 || !PHONE_RE.test(f.phone.trim())) {
       throw new ApiError('VALIDATION_ERROR', 'Name and a valid phone number are required');
+    }
+    const dup = await checkContactRegistered(f.phone.trim(), data.id);
+    if (dup.isDuplicate) {
+      throw new ApiError('CONFLICT', 'Contact is already registered');
     }
     // Empty optional fields are stored as NULL; email is normalized to lower case.
     return updateResident(data.id, {

@@ -17,6 +17,7 @@ import { KitchenHistory } from './KitchenHistory';
 import { KitchenHome } from './KitchenHome';
 import { KitchenMenu } from './KitchenMenu';
 import { KitchenProfile } from './KitchenProfile';
+import { KitchenReviews } from './KitchenReviews';
 import { KitchenStock } from './KitchenStock';
 import { RecordMeal } from './record/RecordMeal';
 import { KitchenNav } from './ui/KitchenNav';
@@ -62,6 +63,7 @@ export default function KitchenApp() {
             <Route path="menu" element={<KitchenMenu />} />
             <Route path="stock" element={<KitchenStock />} />
             <Route path="history" element={<KitchenHistory />} />
+            <Route path="reviews" element={<KitchenReviews />} />
             <Route path="profile" element={<KitchenProfile name={name} />} />
           </Routes>
         </main>

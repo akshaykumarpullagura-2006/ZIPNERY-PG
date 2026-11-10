@@ -43,7 +43,7 @@ export function KpiTiles({
         onClick={onVacantRooms || (() => nav('buildings'))}
         role="button"
         tabIndex={0}
-        className="text-left bg-[#FFFEFC] border border-[#DED6CB] rounded-2xl p-4 flex flex-col justify-between hover:border-[#CAD7BF] hover:shadow-xs transition-all cursor-pointer group"
+        className="text-left bg-[#FFFEFC] border border-[#ECE5DA] rounded-xl p-4 flex flex-col justify-between hover:border-[#CAD7BF] hover:shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-all cursor-pointer group shadow-[0_1px_3px_rgba(48,39,31,0.03)]"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
@@ -104,7 +104,7 @@ export function KpiTiles({
         onClick={() => nav('payments')}
         role="button"
         tabIndex={0}
-        className="text-left bg-[#FFFEFC] border border-[#DED6CB] rounded-2xl p-4 flex flex-col justify-between hover:border-[#CAD7BF] hover:shadow-xs transition-all cursor-pointer group"
+        className="text-left bg-[#FFFEFC] border border-[#ECE5DA] rounded-xl p-4 flex flex-col justify-between hover:border-[#CAD7BF] hover:shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-all cursor-pointer group shadow-[0_1px_3px_rgba(48,39,31,0.03)]"
       >
         <div className="flex items-center gap-3">
           <div className="size-10 rounded-xl bg-[#FDF5E8] text-[#8C5D1E] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
@@ -130,7 +130,7 @@ export function KpiTiles({
         onClick={() => nav('expenses')}
         role="button"
         tabIndex={0}
-        className="text-left bg-[#FFFEFC] border border-[#DED6CB] rounded-2xl p-4 flex flex-col justify-between hover:border-[#CAD7BF] hover:shadow-xs transition-all cursor-pointer group"
+        className="text-left bg-[#FFFEFC] border border-[#ECE5DA] rounded-xl p-4 flex flex-col justify-between hover:border-[#CAD7BF] hover:shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-all cursor-pointer group shadow-[0_1px_3px_rgba(48,39,31,0.03)]"
       >
         <div className="flex items-center gap-3">
           <div className="size-10 rounded-xl bg-[#F4EFF8] text-[#4C2365] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
@@ -162,7 +162,7 @@ export function KpiTiles({
         onClick={() => nav('payments')}
         role="button"
         tabIndex={0}
-        className="text-left bg-[#FFFEFC] border border-[#DED6CB] rounded-2xl p-4 flex flex-col justify-between hover:border-[#B9674B]/40 hover:shadow-xs transition-all cursor-pointer group"
+        className="text-left bg-[#FFFEFC] border border-[#ECE5DA] rounded-xl p-4 flex flex-col justify-between hover:border-[#B9674B]/40 hover:shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-all cursor-pointer group shadow-[0_1px_3px_rgba(48,39,31,0.03)]"
       >
         <div className="flex items-center gap-3">
           <div className="size-10 rounded-xl bg-[#FDF1EC] text-[#B9674B] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">

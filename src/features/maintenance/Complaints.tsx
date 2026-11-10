@@ -32,8 +32,8 @@ export default function Complaints() {
         title="Prompt Resolution, Maintained Standards."
         subtitle={
           buildingId
-            ? 'Track resident tickets, assign technicians, and convert issues to tracked maintenance requests.'
-            : 'Track resident tickets, assign technicians, and convert issues to tracked maintenance requests.'
+            ? 'Track resident complaints, assign technicians, log PG resolution notes, and resolve tickets.'
+            : 'Track resident complaints, assign technicians, log PG resolution notes, and resolve tickets.'
         }
         imageSrc="/owner-assets/lounge-promo.jpg"
         controls={<BuildingPicker />}

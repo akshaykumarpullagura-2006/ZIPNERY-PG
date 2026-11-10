@@ -11,6 +11,7 @@ export interface ResidentRow {
   /** True once the resident has signed up and been linked to a login. */
   has_login: boolean;
   building_id: string | null;
+  building_name?: string | null;
   room_id: string | null;
   room_number: string | null;
   floor_id: string | null;
@@ -39,14 +40,7 @@ export interface ResidentDetails {
 }
 
 /** Helper to display a human-readable Resident Unique ID (e.g. RES-000001). */
-export function formatResidentCode(r?: { resident_code?: string | null; id?: string | null } | null): string {
-  if (r?.resident_code) return r.resident_code;
-  if (r?.id) {
-    const clean = r.id.replace(/-/g, '').slice(0, 6).toUpperCase();
-    return `RES-${clean}`;
-  }
-  return 'RES-000001';
-}
+export { formatResidentCode } from '../../lib/residentCode';
 
 /** Editable resident fields (staff edit form). */
 export interface ResidentPatch {
@@ -61,9 +55,11 @@ export interface ResidentPatch {
 export interface ResidentCharge {
   id: string;
   description: string;
+  charge_type?: string;
   due_date: string;
   amount: number;
   paid_amount: number;
+  balance?: number;
   status: string;
 }
 

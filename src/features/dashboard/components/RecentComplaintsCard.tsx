@@ -5,7 +5,7 @@
  */
 import { useNavigate } from 'react-router-dom';
 import {
-  Wrench,
+  CheckCircle2,
   Droplets,
   Wifi,
   AlertTriangle,
@@ -90,7 +90,7 @@ export function RecentComplaintsCard({
       <div className="flex-1 py-1">
         {complaints.length === 0 ? (
           <div className="py-8 text-center text-xs text-[#77736B] italic">
-            <Wrench className="size-6 text-[#A6B49A] mx-auto mb-1.5 opacity-60" />
+            <CheckCircle2 className="size-6 text-[#A6B49A] mx-auto mb-1.5 opacity-60" />
             No open complaints. Everything is running smoothly.
           </div>
         ) : (

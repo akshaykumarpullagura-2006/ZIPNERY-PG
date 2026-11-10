@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Bell, Check, Copy, MessageCircle, X } from 'lucide-react';
-import { fmtDate, inr } from '../../../lib/format';
+import { inr } from '../../../lib/format';
 import { Button } from '../../../components/ui';
+import { buildRentReminderWhatsAppMessage, cleanWhatsAppPhone, getWhatsAppUrl } from '../../../lib/whatsapp';
+import { getResidentPortalUrl } from '../../../lib/portals';
 
 export interface PaymentReminderTarget {
   name: string;
@@ -11,6 +13,7 @@ export interface PaymentReminderTarget {
   oldestDue?: string;
   room?: string | null;
   bed?: string | null;
+  code?: string | null;
 }
 
 export interface PaymentReminderModalProps {
@@ -50,23 +53,28 @@ function PaymentReminderDialog({
   onClose: () => void;
   onSent: (msg: string) => void;
 }) {
-  const cleanPhone = (target.phone || '').replace(/\D/g, '').replace(/^(\d{10})$/, '91$1');
+  const cleanPhone = cleanWhatsAppPhone(target.phone);
   const isOverdue = Number(target.overdue) > 0;
+  const portalUrl = getResidentPortalUrl();
 
   const defaultMsg = useMemo(() => {
-    if (isOverdue) {
-      const overdueTxt = target.oldestDue
-        ? ` (including ${inr(target.overdue!)} overdue since ${fmtDate(target.oldestDue)})`
-        : ` (${inr(target.overdue!)} overdue)`;
-      return `Hi ${target.name}, this is an urgent payment reminder from ${buildingName || 'ZIPCO PG'}. You have pending dues of ${inr(target.totalDue)}${overdueTxt}${target.room ? ` for Room ${target.room}` : ''}. Kindly clear the pending payment via UPI or Cash at your earliest convenience. Thank you!`;
-    }
-    return `Hi ${target.name}, this is a gentle payment reminder from ${buildingName || 'ZIPCO PG'} regarding your unpaid fee of ${inr(target.totalDue)}${target.room ? ` for Room ${target.room}` : ''}. Kindly clear the pending dues via UPI or Cash at your earliest convenience. Thank you!`;
-  }, [target, isOverdue, buildingName]);
+    return buildRentReminderWhatsAppMessage({
+      businessName: buildingName || 'ZIPCO PG & Living',
+      residentName: target.name,
+      residentCode: target.code,
+      roomNumber: target.room,
+      bedLabel: target.bed,
+      totalDue: target.totalDue,
+      overdueAmount: target.overdue,
+      oldestDueDate: target.oldestDue,
+      portalUrl,
+    });
+  }, [target, isOverdue, buildingName, portalUrl]);
 
   const [message, setMessage] = useState(defaultMsg);
   const [copied, setCopied] = useState(false);
 
-  const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
+  const waUrl = getWhatsAppUrl(cleanPhone, message);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(message);

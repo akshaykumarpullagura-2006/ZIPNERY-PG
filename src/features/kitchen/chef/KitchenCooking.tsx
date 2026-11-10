@@ -3,17 +3,17 @@
  * (a meal can be recorded once, and not for a future date).
  * Redesigned with the ZIPNARY Enterprise design system (Warm Ivory, Porcelain White, Deep Olive).
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, CalendarDays } from 'lucide-react';
+import { ArrowRight, CalendarDays, Star } from 'lucide-react';
 import { useAsync } from '../../../lib/hooks';
 import { addDays, isoDate } from '../../../lib/format';
 import { useBuilding } from '../../access/useBuilding';
 import { Async, Badge, Button, Empty, Input } from '../../../components/ui';
 import { SectionPromoBanner } from '../../../components/SectionPromoBanner';
-import { getMealCounts } from '../api';
+import { getMealCounts, listMealReviews } from '../api';
 import { MEALS } from '../meals';
-import type { MealCount } from '../types';
+import type { MealCount, MealType } from '../types';
 import { KitchenTopBar } from './ui/KitchenHeaders';
 import { useKitchenBase } from './useKitchenBase';
 
@@ -26,6 +26,31 @@ export function KitchenCooking() {
     () => (buildingId ? getMealCounts(buildingId, date) : Promise.resolve(null as MealCount | null)),
     [buildingId, date],
   );
+
+  const reviewsSt = useAsync(
+    () => (buildingId ? listMealReviews(buildingId, addDays(isoDate(), -90)) : Promise.resolve([])),
+    [buildingId],
+  );
+
+  const ratingsByMeal = useMemo(() => {
+    const reviews = reviewsSt.data ?? [];
+    const map: Record<MealType, { avg: number; count: number }> = {
+      breakfast: { avg: 0, count: 0 },
+      lunch: { avg: 0, count: 0 },
+      dinner: { avg: 0, count: 0 },
+    };
+    for (const m of ['breakfast', 'lunch', 'dinner'] as MealType[]) {
+      const list = reviews.filter((r) => r.meal_menus?.meal_type === m);
+      if (list.length > 0) {
+        const total = list.reduce((acc, r) => acc + (r.rating || 0), 0);
+        map[m] = {
+          avg: Math.round((total / list.length) * 10) / 10,
+          count: list.length,
+        };
+      }
+    }
+    return map;
+  }, [reviewsSt.data]);
 
   return (
     <>
@@ -72,12 +97,25 @@ export function KitchenCooking() {
                 const meta = MEALS.find((x) => x.id === m.meal_type)!;
                 const expected = s.total_residents - m.not_eating;
                 const pct = s.total_residents ? Math.round((expected / s.total_residents) * 100) : 0;
+                const rating = ratingsByMeal[m.meal_type] || { avg: 0, count: 0 };
                 return (
                   <li key={m.meal_type} className="bg-[#FFFEFC] border border-[#DED6CB] rounded-2xl p-5 shadow-2xs">
                     <div className="flex items-center justify-between">
                       <span className="flex items-center gap-2.5 font-bold text-base text-[#30271F]">
                         <meta.icon className="size-5 text-[#B45309]" aria-hidden />
                         {meta.label}
+                        {rating.count > 0 ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FDF5E8] border border-[#F0DFBE] text-[#8C5D1E] text-xs font-bold">
+                            <Star className="size-3 fill-[#F59E0B] text-[#D97706]" aria-hidden />
+                            <span>{rating.avg.toFixed(1)}</span>
+                            <span className="text-[10px] text-[#8C5D1E]/70 font-normal">({rating.count})</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-[#A8A29E] font-medium">
+                            <Star className="size-3 text-[#DED6CB]" aria-hidden />
+                            <span>No ratings</span>
+                          </span>
+                        )}
                       </span>
                       {m.report ? <Badge status="completed">Recorded · {m.report.actual ?? '—'} served</Badge> : <Badge status="pending" />}
                     </div>

@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlertCircle, Ban, Check, CheckCircle2, Copy, ExternalLink, Globe, KeyRound,
-  RefreshCw, Search, ShieldCheck, UserCheck, Users, X
+  MessageCircle, RefreshCw, Search, ShieldCheck, UserCheck, Users, X
 } from 'lucide-react';
 import { useAsync, useMutation } from '../../lib/hooks';
 import { useBuilding } from '../access/useBuilding';
@@ -21,6 +21,8 @@ import {
 } from './api';
 import { SectionPromoBanner } from '../../components/SectionPromoBanner';
 import { getResidentPortalUrl } from '../../lib/portals';
+import { getWhatsAppUrl } from '../../lib/whatsapp';
+import { formatResidentCode } from '../../lib/residentCode';
 
 function ModalDialog({
   open,
@@ -152,7 +154,7 @@ export default function ResidentPortalServer() {
 
     setPassItem(null);
     reloadAll();
-    const rCode = passItem.resident_code || ('RES-' + String(passItem.id).replace(/-/g, '').slice(0, 6).toUpperCase());
+    const rCode = formatResidentCode(passItem);
     setCreatedCreds({
       fullName: passItem.full_name,
       residentCode: rCode,
@@ -208,7 +210,22 @@ Please sign in to view your room allotment, rent payment receipts, mess meals, n
         title="Resident Portal Server & Access."
         subtitle="Approve resident logins, issue encrypted passwords, monitor access permissions, and launch Resident Portal."
         imageSrc="/owner-assets/residents-hero.jpg"
-        controls={<BuildingPicker allowAll />}
+        controls={
+          <div className="flex items-center gap-2">
+            <BuildingPicker allowAll />
+            <button
+              type="button"
+              onClick={() => {
+                setDomainInput(customDomain);
+                setCustomDomainModalOpen(true);
+              }}
+              className="p-2 rounded-xl bg-[#FFFEFC] hover:bg-[#ECE5DA] text-[#30271F] border border-[#DED6CB] transition-all cursor-pointer shadow-2xs"
+              title="Resident Portal Domain Settings"
+            >
+              <Globe className="size-4 text-[#343B2B]" />
+            </button>
+          </div>
+        }
         statsBadge={`${activeCount} Active Accounts`}
         primaryAction={{
           label: 'Launch Resident Portal',
@@ -230,50 +247,6 @@ Please sign in to view your room allotment, rent payment receipts, mess meals, n
           <button onClick={() => setToast(null)}><X className="size-4" /></button>
         </div>
       )}
-
-      {/* Dynamic Domain & Resident Portal Live Address Bar */}
-      <div className="bg-[#FFFEFC] border border-[#DED6CB] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="size-10 rounded-xl bg-[#EBF0E6] text-[#343B2B] flex items-center justify-center shrink-0">
-            <Globe className="size-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-bold text-[#30271F]">Live Resident Portal Address</span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#EBF0E6] text-[#343B2B] border border-[#CAD7BF]">
-                {customDomain ? 'Custom Domain Active' : 'Dynamic Domain (Auto-adapts)'}
-              </span>
-            </div>
-            <p className="text-xs text-[#77736B] truncate mt-0.5">
-              Residents sign in at: <a href={residentPortalUrl} target="_blank" rel="noreferrer" className="font-semibold text-brand-700 underline">{residentPortalUrl}</a>
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              navigator.clipboard.writeText(residentPortalUrl);
-              setToast('Resident Portal URL copied to clipboard!');
-            }}
-          >
-            <Copy className="size-3.5" />
-            <span>Copy Link</span>
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              setDomainInput(customDomain);
-              setCustomDomainModalOpen(true);
-            }}
-          >
-            <Globe className="size-3.5" />
-            <span>Domain Settings</span>
-          </Button>
-        </div>
-      </div>
 
       {/* KPI Overview Tiles */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -404,7 +377,7 @@ Please sign in to view your room allotment, rent payment receipts, mess meals, n
                         <div>{r.full_name}</div>
                         <div className="flex items-center gap-1.5 mt-0.5">
                           <span className="font-mono text-[10.5px] font-bold text-[#343B2B] bg-[#EBF0E6] px-1.5 py-0.2 rounded border border-[#CAD7BF]">
-                            {r.resident_code || ('RES-' + String(r.id).replace(/-/g, '').slice(0, 6).toUpperCase())}
+                            {formatResidentCode(r)}
                           </span>
                           <span className="text-[11px] font-normal text-muted">{r.building_name}</span>
                         </div>
@@ -647,14 +620,27 @@ Please sign in to view your room allotment, rent payment receipts, mess meals, n
               </div>
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <Button
-                className="w-full bg-brand-600 hover:bg-brand-700 text-white"
+                className="flex-1 bg-brand-600 hover:bg-brand-700 text-white"
                 onClick={() => copyCredsToClipboard(createdCreds)}
               >
                 {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
                 {copied ? 'Copied to Clipboard!' : 'Copy Credentials for Resident'}
               </Button>
+
+              <a
+                href={getWhatsAppUrl(
+                  createdCreds.phone,
+                  `*ZIPNARY RESIDENT PORTAL ACCESS* 🔑\nHello ${createdCreds.fullName || 'Resident'}, your resident portal login has been activated:\n\n🆔 *Resident Unique ID:* ${createdCreds.residentCode || 'Active Resident'}\n🌐 *Login Portal:* ${residentPortalUrl}\n📱 *Login ID (Mobile):* ${createdCreds.phone}\n🔑 *Portal Password:* ${createdCreds.password}\n\nPlease sign in to view your room allotment, rent payment receipts, mess meals, notices and complaints.`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-[#25D366] hover:bg-[#1EBE5D] text-white shadow-xs cursor-pointer transition-all active:scale-[0.98]"
+              >
+                <MessageCircle className="size-4" />
+                <span>Send via WhatsApp</span>
+              </a>
             </div>
 
             <div className="flex justify-end pt-2 border-t border-line">

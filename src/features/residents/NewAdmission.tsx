@@ -19,9 +19,12 @@ import { uploadFile } from '../files/api';
 import { fileError } from '../files/rules';
 import { getBuildingLayout } from '../property/api';
 import type { LayoutFloor } from '../property/types';
-import { autoApproveAdmission, createAdmission, getAdmissionResidentId } from './api';
+import { autoApproveAdmission, checkContactRegistered, createAdmission, getAdmissionResidentId } from './api';
 import type { PendingDoc, ResidentForm, TermsForm } from './types';
 import { EMAIL_RE, ID_LAST4_RE, PHONE_RE } from '../../lib/validation';
+import { WhatsAppShareModal } from '../../components/WhatsAppShareModal';
+import { buildWelcomeWhatsAppMessage } from '../../lib/whatsapp';
+import { getResidentPortalUrl } from '../../lib/portals';
 import { BedStep } from './new-admission/BedStep';
 import { DetailsStep } from './new-admission/DetailsStep';
 import { KycStep } from './new-admission/KycStep';
@@ -75,6 +78,13 @@ export default function NewAdmission() {
   const [idemKey] = useState(newKey);
   const [docs, setDocs] = useState<PendingDoc[]>([]);
   const [docType, setDocType] = useState('id_proof');
+  const [welcomeModal, setWelcomeModal] = useState<{
+    open: boolean;
+    message: string;
+    name: string;
+    phone: string;
+    roomInfo: string;
+  } | null>(null);
   const uploaded = useRef(new Set<File>()); // survives a retry so files aren't uploaded twice
 
   const floors = useMemo(() => layout.data ?? [], [layout.data]);
@@ -102,33 +112,43 @@ export default function NewAdmission() {
 
   // create_admission is idempotent on idemKey, so a retry after a failed upload reuses the same admission.
   const m = useMutation(async () => {
-    const admissionId = await createAdmission({
-      bedId,
-      resident: { ...res, email: res.email.trim() || null },
-      terms: {
-        ...terms,
-        monthly_rent: Number(terms.monthly_rent),
-        security_deposit: Number(terms.security_deposit || 0),
-        setup_fee: Number(terms.setup_fee || 0),
-      },
-      idempotencyKey: idemKey,
-    });
-    const pending = docs.filter((d) => !uploaded.current.has(d.file));
-    if (pending.length) {
-      const residentId = await getAdmissionResidentId(admissionId);
-      for (const d of pending) {
-        try {
-          await uploadFile('resident_document', residentId, d.file, d.type);
-          uploaded.current.add(d.file);
-        } catch (e) {
-          throw new ApiError(
-            (e as ApiError).code ?? 'INTERNAL_ERROR',
-            `Admission submitted, but "${d.file.name}" did not upload: ${(e as Error).message} Submit again to retry the remaining files.`,
-          );
+    try {
+      const admissionId = await createAdmission({
+        bedId,
+        resident: { ...res, email: res.email.trim() || null },
+        terms: {
+          ...terms,
+          monthly_rent: Number(terms.monthly_rent),
+          security_deposit: Number(terms.security_deposit || 0),
+          setup_fee: Number(terms.setup_fee || 0),
+        },
+        idempotencyKey: idemKey,
+      });
+      const pending = docs.filter((d) => !uploaded.current.has(d.file));
+      if (pending.length) {
+        const residentId = await getAdmissionResidentId(admissionId);
+        for (const d of pending) {
+          try {
+            await uploadFile('resident_document', residentId, d.file, d.type);
+            uploaded.current.add(d.file);
+          } catch (e) {
+            throw new ApiError(
+              (e as ApiError).code ?? 'INTERNAL_ERROR',
+              `Admission submitted, but "${d.file.name}" did not upload: ${(e as Error).message} Submit again to retry the remaining files.`,
+            );
+          }
         }
       }
+      return admissionId;
+    } catch (err: any) {
+      const msg = (err?.message || '').toLowerCase();
+      if (msg.includes('contact is already registered') || (msg.includes('duplicate') && msg.includes('phone'))) {
+        setStep(1);
+        setErrs((prev) => ({ ...prev, phone: 'Contact is already registered' }));
+        throw new ApiError('CONFLICT', 'Contact is already registered');
+      }
+      throw err;
     }
-    return admissionId;
   });
 
   /** Adds valid files (up to MAX_DOCS); invalid ones are reported and skipped. */
@@ -168,9 +188,38 @@ export default function NewAdmission() {
     setErrs(e);
     return Object.keys(e).length === 0;
   };
-  const next = () => {
-    if (validate(step)) setStep(step + 1);
+
+  const checkDuplicatePhone = async (phone: string): Promise<boolean> => {
+    if (!phone || !PHONE_RE.test(phone.trim())) return true;
+    try {
+      const resCheck = await checkContactRegistered(phone.trim());
+      if (resCheck.isDuplicate) {
+        setErrs((prev) => ({ ...prev, phone: 'Contact is already registered' }));
+        return false;
+      } else {
+        setErrs((prev) => {
+          if (prev.phone === 'Contact is already registered') {
+            const { phone: _, ...rest } = prev;
+            return rest;
+          }
+          return prev;
+        });
+        return true;
+      }
+    } catch {
+      return true;
+    }
   };
+
+  const next = async () => {
+    if (!validate(step)) return;
+    if (step === 1) {
+      const ok = await checkDuplicatePhone(res.phone);
+      if (!ok) return;
+    }
+    setStep(step + 1);
+  };
+
   const submit = async () => {
     // Re-check every step and jump to the first one with errors.
     for (let s = 0; s < 4; s++) {
@@ -178,6 +227,11 @@ export default function NewAdmission() {
         setStep(s);
         return;
       }
+    }
+    const ok = await checkDuplicatePhone(res.phone);
+    if (!ok) {
+      setStep(1);
+      return;
     }
     const id = await m.run();
     if (id) {
@@ -193,7 +247,31 @@ export default function NewAdmission() {
       } catch (e) {
         console.warn('Auto-approval error:', e);
       }
-      nav('../residents', { replace: true });
+
+      const bedObj = room?.beds.find((b) => b.bed_id === bedId);
+      const portalUrl = getResidentPortalUrl();
+      const welcomeMsg = buildWelcomeWhatsAppMessage({
+        businessName: building?.name || 'ZIPCO PG & Living',
+        residentName: res.full_name,
+        phone: res.phone,
+        buildingName: building?.name,
+        roomNumber: room?.room_number,
+        bedLabel: bedObj?.label,
+        admissionDate: terms.admission_date,
+        monthlyRent: terms.monthly_rent,
+        securityDeposit: terms.security_deposit,
+        messIncluded: terms.mess_included,
+        portalUrl,
+        password: res.portal_password || `Pass${(res.phone || '1234').replace(/\D/g, '').slice(-4)}!`,
+      });
+
+      setWelcomeModal({
+        open: true,
+        message: welcomeMsg,
+        name: res.full_name,
+        phone: res.phone,
+        roomInfo: `Room ${room?.room_number || ''} · Bed ${bedObj?.label || ''}`,
+      });
     }
   };
 
@@ -244,7 +322,14 @@ export default function NewAdmission() {
                   onBed={setBedId}
                 />
               )}
-              {step === 1 && <DetailsStep res={res} setRes={setRes} errs={errs} />}
+              {step === 1 && (
+                <DetailsStep
+                  res={res}
+                  setRes={setRes}
+                  errs={errs}
+                  onPhoneBlur={checkDuplicatePhone}
+                />
+              )}
               {step === 2 && (
                 <KycStep
                   res={res}
@@ -287,6 +372,26 @@ export default function NewAdmission() {
           )}
         </Async>
       </Card>
+
+      {welcomeModal && (
+        <WhatsAppShareModal
+          open={welcomeModal.open}
+          title="Send Welcome Message on WhatsApp!"
+          subtitle="Admission confirmed & bed allocated. Send official stay details to resident"
+          recipientName={welcomeModal.name}
+          recipientPhone={welcomeModal.phone}
+          roomInfo={welcomeModal.roomInfo}
+          defaultMessage={welcomeModal.message}
+          onClose={() => {
+            setWelcomeModal(null);
+            nav('../residents', { replace: true });
+          }}
+          onSent={() => {
+            setWelcomeModal(null);
+            nav('../residents', { replace: true });
+          }}
+        />
+      )}
     </>
   );
 }

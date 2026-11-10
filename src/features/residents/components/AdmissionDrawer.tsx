@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, KeyRound, Share2, X } from 'lucide-react';
+import { Check, Copy, KeyRound, MessageCircle, X } from 'lucide-react';
 import { useAsync, useMutation } from '../../../lib/hooks';
 import { fmtDate, inr } from '../../../lib/format';
 import { Async, Avatar, Badge, Button, Card, Drawer, ErrorBanner, Field, Input, Textarea } from '../../../components/ui';
@@ -7,6 +7,7 @@ import { ResidentDocuments } from '../../files/components/ResidentDocuments';
 import { listAdmissionCharges, reviewAdmission, setResidentPortalPassword } from '../api';
 import { formatResidentCode, type AdmissionCharge, type AdmissionRow } from '../types';
 import { getResidentPortalUrl } from '../../../lib/portals';
+import { buildWelcomeWhatsAppMessage, openWhatsApp } from '../../../lib/whatsapp';
 
 export function AdmissionDrawer({ row, canApprove, onClose, onDone }: {
   row: AdmissionRow | null;
@@ -96,8 +97,35 @@ export function AdmissionDrawer({ row, canApprove, onClose, onDone }: {
             {r.phone}
             {r.email ? ` · ${r.email}` : ''}
           </p>
-          <div className="mt-1">
+          <div className="mt-1 flex items-center gap-2 flex-wrap">
             <Badge status={row.status}>{pending ? 'Pending approval' : undefined}</Badge>
+            {row.status === 'approved' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const welcomeText = buildWelcomeWhatsAppMessage({
+                    businessName: row.buildings.name,
+                    residentName: r.full_name,
+                    residentCode,
+                    phone: r.phone,
+                    buildingName: row.buildings.name,
+                    roomNumber: row.rooms.room_number,
+                    bedLabel: row.beds.bed_label,
+                    admissionDate: row.admission_date,
+                    monthlyRent: row.monthly_rent,
+                    securityDeposit: row.security_deposit,
+                    messIncluded: row.mess_included,
+                    portalUrl,
+                  });
+                  openWhatsApp(r.phone, welcomeText);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white text-[11px] font-bold shadow-xs cursor-pointer transition-all active:scale-[0.98]"
+                title="Send official admission welcome message via WhatsApp"
+              >
+                <MessageCircle className="size-3.5" />
+                <span>Send Welcome WhatsApp</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -177,17 +205,31 @@ export function AdmissionDrawer({ row, canApprove, onClose, onDone }: {
                     {createdCreds.copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                     {createdCreds.copied ? 'Copied!' : 'Copy Login Details'}
                   </Button>
-                  <a
-                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    href={`https://wa.me/?text=${encodeURIComponent(
-                      `Hello ${r.full_name}! Your resident portal account is active.\n\nLogin URL: ${portalUrl}\nMobile: ${r.phone}\nPassword: ${createdCreds.password}`
-                    )}`}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const welcomeText = buildWelcomeWhatsAppMessage({
+                        businessName: row.buildings.name,
+                        residentName: r.full_name,
+                        residentCode,
+                        phone: r.phone,
+                        buildingName: row.buildings.name,
+                        roomNumber: row.rooms.room_number,
+                        bedLabel: row.beds.bed_label,
+                        admissionDate: row.admission_date,
+                        monthlyRent: row.monthly_rent,
+                        securityDeposit: row.security_deposit,
+                        messIncluded: row.mess_included,
+                        portalUrl,
+                        password: createdCreds.password,
+                      });
+                      openWhatsApp(r.phone, welcomeText);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-semibold cursor-pointer shadow-2xs"
                   >
-                    <Share2 className="size-3.5" />
-                    WhatsApp
-                  </a>
+                    <MessageCircle className="size-3.5" />
+                    <span>Send Welcome WhatsApp</span>
+                  </button>
                 </div>
               </div>
             ) : r.user_id ? (

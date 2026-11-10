@@ -8,6 +8,8 @@ import { Button, Drawer, ErrorBanner, Field, Input, Select } from '../../../comp
 import { inr } from '../../../lib/format';
 import { getBuildingLayout } from '../api';
 import { listActiveResidents, swapResidentBeds, transferResidentBed } from '../../residents/api';
+import { WhatsAppShareModal } from '../../../components/WhatsAppShareModal';
+import { buildRoomTransferWhatsAppMessage } from '../../../lib/whatsapp';
 import type { LayoutBed, LayoutFloor, LayoutRoom } from '../types';
 import type { ResidentRow } from '../../residents/types';
 
@@ -20,11 +22,21 @@ interface VacantBedOption {
 export function TransferSwapDrawer({
   resident,
   buildingId,
+  buildingName,
   onClose,
   onDone,
 }: {
-  resident: { id: string; full_name: string; room_number?: string | null; bed_label?: string | null; monthly_rent?: number | null };
+  resident: {
+    id: string;
+    full_name: string;
+    phone?: string;
+    resident_code?: string | null;
+    room_number?: string | null;
+    bed_label?: string | null;
+    monthly_rent?: number | null;
+  };
   buildingId: string;
+  buildingName?: string;
   onClose: () => void;
   onDone: (msg: string) => void;
 }) {
@@ -34,6 +46,17 @@ export function TransferSwapDrawer({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // WhatsApp transfer confirmation modal state
+  const [whatsappShare, setWhatsappShare] = useState<{
+    open: boolean;
+    message: string;
+    name: string;
+    phone?: string;
+    code?: string | null;
+    room?: string | null;
+    doneText: string;
+  } | null>(null);
 
   // Transfer state
   const [selectedBedId, setSelectedBedId] = useState('');
@@ -106,8 +129,28 @@ export function TransferSwapDrawer({
         newRent: updateRent ? Number(customRent) : undefined,
         notes: notes.trim() || undefined,
       });
-      onDone(`${resident.full_name} moved to Room ${selectedOption?.room.room_number} (Bed ${selectedOption?.bed.label})`);
-      onClose();
+      const doneText = `${resident.full_name} moved to Room ${selectedOption?.room.room_number} (Bed ${selectedOption?.bed.label})`;
+      const waMsg = buildRoomTransferWhatsAppMessage({
+        businessName: buildingName || 'ZIPCO PG & Living',
+        residentName: resident.full_name,
+        residentCode: resident.resident_code,
+        oldRoom: resident.room_number,
+        oldBed: resident.bed_label,
+        newRoom: String(selectedOption?.room.room_number || ''),
+        newBed: String(selectedOption?.bed.label || ''),
+        effectiveDate: new Date().toISOString(),
+        monthlyRent: updateRent ? Number(customRent) : resident.monthly_rent,
+      });
+
+      setWhatsappShare({
+        open: true,
+        message: waMsg,
+        name: resident.full_name,
+        phone: resident.phone,
+        code: resident.resident_code,
+        room: `Room ${selectedOption?.room.room_number} · Bed ${selectedOption?.bed.label}`,
+        doneText,
+      });
     } catch (e: any) {
       setError(e.message || 'Failed to transfer resident');
     } finally {
@@ -128,8 +171,27 @@ export function TransferSwapDrawer({
         residentIdB: swapTargetId,
         notes: notes.trim() || undefined,
       });
-      onDone(`Beds swapped between ${resident.full_name} and ${swapTarget?.full_name}`);
-      onClose();
+      const doneText = `Beds swapped between ${resident.full_name} and ${swapTarget?.full_name}`;
+      const waMsg = buildRoomTransferWhatsAppMessage({
+        businessName: buildingName || 'ZIPCO PG & Living',
+        residentName: resident.full_name,
+        residentCode: resident.resident_code,
+        oldRoom: resident.room_number,
+        oldBed: resident.bed_label,
+        newRoom: String(swapTarget?.room_number || ''),
+        newBed: String(swapTarget?.bed_label || ''),
+        effectiveDate: new Date().toISOString(),
+      });
+
+      setWhatsappShare({
+        open: true,
+        message: waMsg,
+        name: resident.full_name,
+        phone: resident.phone,
+        code: resident.resident_code,
+        room: `Room ${swapTarget?.room_number} · Bed ${swapTarget?.bed_label}`,
+        doneText,
+      });
     } catch (e: any) {
       setError(e.message || 'Failed to swap beds');
     } finally {
@@ -153,7 +215,8 @@ export function TransferSwapDrawer({
   );
 
   return (
-    <Drawer open onClose={onClose} title="Room Transfer & Bed Swap" footer={footer} wide>
+    <>
+      <Drawer open={!whatsappShare?.open} onClose={onClose} title="Room Transfer & Bed Swap" footer={footer} wide>
       <ErrorBanner error={error} />
 
       {/* Current Assignment Card */}
@@ -325,5 +388,31 @@ export function TransferSwapDrawer({
         </div>
       )}
     </Drawer>
+
+    {whatsappShare && (
+      <WhatsAppShareModal
+        open={whatsappShare.open}
+        title="Room Transfer Completed!"
+        subtitle="Notify resident of their new room & bed allocation via WhatsApp"
+        recipientName={whatsappShare.name}
+        recipientPhone={whatsappShare.phone}
+        residentCode={whatsappShare.code}
+        roomInfo={whatsappShare.room}
+        defaultMessage={whatsappShare.message}
+        onClose={() => {
+          const text = whatsappShare.doneText;
+          setWhatsappShare(null);
+          onDone(text);
+          onClose();
+        }}
+        onSent={(msg) => {
+          const text = whatsappShare.doneText;
+          setWhatsappShare(null);
+          onDone(`${text} · ${msg}`);
+          onClose();
+        }}
+      />
+    )}
+  </>
   );
 }

@@ -3,7 +3,7 @@
  * and the actions record payment / edit / checkout for active residents.
  */
 import { useState } from 'react';
-import { ArrowLeftRight, LogOut as CheckoutIcon, Pencil, Plus, Wallet } from 'lucide-react';
+import { AlertOctagon, ArrowLeftRight, LogOut as CheckoutIcon, Pencil, Plus, RotateCcw, Wallet } from 'lucide-react';
 import { useAsync } from '../../../lib/hooks';
 import { fmtDate, inr, label } from '../../../lib/format';
 import { Async, Avatar, Badge, Button, Drawer, Empty, Table, Tabs, Td } from '../../../components/ui';
@@ -18,6 +18,7 @@ import { ResidentOverview } from './ResidentOverview';
 import { EditChargeDrawer } from './EditChargeDrawer';
 import { AddChargeDrawer } from './AddChargeDrawer';
 import { EditMonthlyRentModal } from './EditMonthlyRentModal';
+import { RefundModal } from './RefundModal';
 import { TransferSwapDrawer } from '../../property/components/TransferSwapDrawer';
 
 type Tab = 'overview' | 'documents' | 'charges' | 'payments' | 'complaints';
@@ -30,6 +31,7 @@ export function ResidentDrawer({ r, onClose, onChanged }: { r: ResidentRow; onCl
   const [transfer, setTransfer] = useState(false);
   const [editCharge, setEditCharge] = useState<ResidentCharge | null>(null);
   const [addChargeOpen, setAddChargeOpen] = useState(false);
+  const [refundOpen, setRefundOpen] = useState(false);
   const [editRentOpen, setEditRentOpen] = useState(false);
 
   // Charges/payments reload when the outstanding amount changes (after a payment).
@@ -59,6 +61,26 @@ export function ResidentDrawer({ r, onClose, onChanged }: { r: ResidentRow; onCl
             <Button size="sm" onClick={() => setPay(true)}>
               <Wallet className="size-4" />
               Record payment
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setAddChargeOpen(true)}
+              className="border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-900 font-medium gap-1.5"
+              title="Impose fine or add utility/other charge"
+            >
+              <AlertOctagon className="size-4 text-amber-700" />
+              <span>Impose Fine / Add Charge</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setRefundOpen(true)}
+              className="border-[#DED6CB] hover:bg-[#FAF8F5] text-[#30271F] font-medium gap-1.5"
+              title="Issue security deposit or payment refund"
+            >
+              <RotateCcw className="size-4 text-rose-700" />
+              <span>Refund</span>
             </Button>
             {r.building_id && (
               <Button
@@ -112,11 +134,11 @@ export function ResidentDrawer({ r, onClose, onChanged }: { r: ResidentRow; onCl
       {tab === 'charges' && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <p className="text-xs text-muted">Itemized rent, utilities, and fee charges.</p>
+            <p className="text-xs text-muted">Itemized rent, utilities, fines, and fee charges.</p>
             {r.status === 'active' && (
-              <Button size="sm" variant="secondary" onClick={() => setAddChargeOpen(true)}>
+              <Button size="sm" variant="secondary" onClick={() => setAddChargeOpen(true)} className="gap-1.5">
                 <Plus className="size-4" />
-                Add charge
+                <span>Add Charge / Impose Fine</span>
               </Button>
             )}
           </div>
@@ -128,7 +150,16 @@ export function ResidentDrawer({ r, onClose, onChanged }: { r: ResidentRow; onCl
                 <Table head={['Charge', 'Due', 'Amount', 'Paid', 'Status', 'Actions']}>
                   {cs.map((c) => (
                     <tr key={c.id}>
-                      <Td className="font-medium text-ink">{c.description}</Td>
+                      <Td className="font-medium text-ink">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span>{c.description}</span>
+                          {c.charge_type === 'late_fee' && (
+                            <span className="text-[10px] font-bold uppercase tracking-wide bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded border border-amber-200">
+                              Fine
+                            </span>
+                          )}
+                        </div>
+                      </Td>
                       <Td>{fmtDate(c.due_date)}</Td>
                       <Td className="tabular font-semibold">{inr(c.amount)}</Td>
                       <Td className="tabular text-ok font-medium">{inr(c.paid_amount)}</Td>
@@ -156,26 +187,37 @@ export function ResidentDrawer({ r, onClose, onChanged }: { r: ResidentRow; onCl
       )}
 
       {tab === 'payments' && (
-        <Async state={payments}>
-          {(ps) =>
-            ps.length === 0 ? (
-              <Empty title="No payments yet" />
-            ) : (
-              <Table head={['Date', 'Amount', 'Method', 'UTR / Ref', 'Receipt', 'Status']}>
-                {ps.map((p) => (
-                  <tr key={p.id}>
-                    <Td>{fmtDate(p.paid_at)}</Td>
-                    <Td className="tabular font-medium">{inr(p.amount)}</Td>
-                    <Td>{label(p.payment_method)}</Td>
-                    <Td className="tabular font-mono text-xs">{p.transaction_reference || '—'}</Td>
-                    <Td className="tabular font-mono text-xs">{receiptNo(p.receipts)}</Td>
-                    <Td><Badge status={p.status === 'confirmed' ? 'paid' : p.status} /></Td>
-                  </tr>
-                ))}
-              </Table>
-            )
-          }
-        </Async>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs text-muted">Confirmed transactions, receipts and payment history.</p>
+            {r.status === 'active' && (
+              <Button size="sm" variant="secondary" onClick={() => setRefundOpen(true)} className="gap-1.5 border-[#DED6CB]">
+                <RotateCcw className="size-4 text-rose-700" />
+                <span>Issue Refund</span>
+              </Button>
+            )}
+          </div>
+          <Async state={payments}>
+            {(ps) =>
+              ps.length === 0 ? (
+                <Empty title="No payments yet" />
+              ) : (
+                <Table head={['Date', 'Amount', 'Method', 'UTR / Ref', 'Receipt', 'Status']}>
+                  {ps.map((p) => (
+                    <tr key={p.id}>
+                      <Td>{fmtDate(p.paid_at)}</Td>
+                      <Td className="tabular font-medium">{inr(p.amount)}</Td>
+                      <Td>{label(p.payment_method)}</Td>
+                      <Td className="tabular font-mono text-xs">{p.transaction_reference || '—'}</Td>
+                      <Td className="tabular font-mono text-xs">{receiptNo(p.receipts)}</Td>
+                      <Td><Badge status={p.status === 'confirmed' ? 'paid' : p.status} /></Td>
+                    </tr>
+                  ))}
+                </Table>
+              )
+            }
+          </Async>
+        </div>
       )}
 
       {tab === 'complaints' && (
@@ -212,7 +254,18 @@ export function ResidentDrawer({ r, onClose, onChanged }: { r: ResidentRow; onCl
         />
       )}
       <CheckoutDialog
-        bed={checkout ? { admission_id: r.admission_id, resident_name: r.full_name } : null}
+        bed={
+          checkout
+            ? {
+                admission_id: r.admission_id,
+                resident_name: r.full_name,
+                phone: r.phone,
+                resident_code: r.resident_code,
+                room_number: r.room_number,
+              }
+            : null
+        }
+        buildingName={r.building_name || undefined}
         onClose={() => setCheckout(false)}
         onDone={(m) => {
           setCheckout(false);
@@ -222,11 +275,19 @@ export function ResidentDrawer({ r, onClose, onChanged }: { r: ResidentRow; onCl
       />
       <RecordPaymentDrawer
         open={pay}
-        resident={{ id: r.id, full_name: r.full_name }}
+        resident={{
+          id: r.id,
+          full_name: r.full_name,
+          phone: r.phone,
+          resident_code: r.resident_code,
+          room_number: r.room_number,
+          bed_label: r.bed_label,
+        }}
         onClose={() => setPay(false)}
         onDone={(m) => {
           setPay(false);
           onChanged(m);
+          detail.reload();
         }}
       />
       {editCharge && (
@@ -261,6 +322,30 @@ export function ResidentDrawer({ r, onClose, onChanged }: { r: ResidentRow; onCl
           onClose={() => setEditRentOpen(false)}
           onSaved={(m) => {
             setEditRentOpen(false);
+            onChanged(m);
+          }}
+        />
+      )}
+      {refundOpen && (
+        <RefundModal
+          resident={{
+            id: r.id,
+            full_name: r.full_name,
+            phone: r.phone,
+            resident_code: r.resident_code || undefined,
+            room_number: r.room_number,
+            bed_label: r.bed_label,
+            security_deposit: (charges.data ?? []).find((c) => c.charge_type === 'deposit')?.paid_amount ?? 0,
+            admission_id: r.admission_id,
+          }}
+          payments={payments.data ?? []}
+          buildingName={r.building_name || undefined}
+          onClose={() => setRefundOpen(false)}
+          onDone={(m) => {
+            setRefundOpen(false);
+            payments.reload();
+            charges.reload();
+            detail.reload();
             onChanged(m);
           }}
         />

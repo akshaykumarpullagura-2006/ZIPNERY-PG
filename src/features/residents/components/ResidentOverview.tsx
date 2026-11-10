@@ -1,11 +1,18 @@
 /** Overview tab of the resident drawer: rent/outstanding/check-in tiles and personal details + portal credentials. */
 import { useState } from 'react';
-import { Bell, KeyRound, MessageCircle, Copy, Check, Pencil, ArrowLeftRight } from 'lucide-react';
+import { Bell, KeyRound, MessageCircle, Copy, Check, Pencil, ArrowLeftRight, Sparkles } from 'lucide-react';
 import { fmtDate, inr, label } from '../../../lib/format';
 import { Button, Confirm, Field, Input } from '../../../components/ui';
 import { setResidentPassword } from '../../auth/api';
 import { formatResidentCode, type ResidentDetails, type ResidentRow } from '../types';
 import { getResidentPortalUrl } from '../../../lib/portals';
+import {
+  buildCredentialsWhatsAppMessage,
+  buildRentReminderWhatsAppMessage,
+  buildWelcomeWhatsAppMessage,
+  getWhatsAppUrl,
+  openWhatsApp,
+} from '../../../lib/whatsapp';
 
 export function ResidentOverview({
   r,
@@ -62,9 +69,37 @@ export function ResidentOverview({
     }
   };
 
-  const shareText = `Hi ${r.full_name},\n\nHere are your Zipnary PG Resident Portal login details:\n• Resident ID: ${residentCode}\n• Portal URL: ${portalUrl}\n• Login ID (Mobile Number): ${r.phone}\n\nYou can log in to view rent dues, pay online, see food menus, and raise complaints.`;
-  const cleanPhone = r.phone.replace(/\D/g, '').replace(/^(\d{10})$/, '91$1');
-  const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(shareText)}`;
+  const shareText = buildCredentialsWhatsAppMessage({
+    businessName: r.building_name || 'ZIPCO PG & Living',
+    residentName: r.full_name,
+    residentCode,
+    phone: r.phone,
+    portalUrl,
+  });
+  const waUrl = getWhatsAppUrl(r.phone, shareText);
+
+  const rentReminderMsg = buildRentReminderWhatsAppMessage({
+    businessName: r.building_name || 'ZIPCO PG & Living',
+    residentName: r.full_name,
+    residentCode,
+    roomNumber: r.room_number,
+    bedLabel: r.bed_label,
+    totalDue: r.outstanding,
+    portalUrl,
+  });
+
+  const welcomeMsg = buildWelcomeWhatsAppMessage({
+    businessName: r.building_name || 'ZIPCO PG & Living',
+    residentName: r.full_name,
+    residentCode,
+    phone: r.phone,
+    buildingName: r.building_name,
+    roomNumber: r.room_number,
+    bedLabel: r.bed_label,
+    monthlyRent: r.monthly_rent,
+    admissionDate: r.admission_date,
+    portalUrl,
+  });
 
   const copyCredentials = () => {
     navigator.clipboard.writeText(shareText);
@@ -133,7 +168,7 @@ export function ResidentOverview({
           </p>
           <div className="flex flex-wrap gap-2 pt-1">
             <a
-              href={`https://wa.me/${cleanPhone}?text=${encodeURIComponent(`Hi ${r.full_name}, this is a gentle payment reminder regarding your unpaid PG fee of ${inr(r.outstanding)}. Kindly clear the pending dues via UPI or Cash at your earliest convenience. Thank you!`)}`}
+              href={getWhatsAppUrl(r.phone, rentReminderMsg)}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 rounded-lg font-medium transition-colors cursor-pointer h-8 px-3 text-[13px] bg-ok text-white hover:brightness-110"
@@ -145,14 +180,13 @@ export function ResidentOverview({
               size="sm"
               variant="secondary"
               onClick={() => {
-                const msg = `Hi ${r.full_name}, this is a gentle payment reminder regarding your unpaid PG fee of ${inr(r.outstanding)}. Kindly clear the pending dues via UPI or Cash at your earliest convenience. Thank you!`;
-                navigator.clipboard.writeText(msg);
+                navigator.clipboard.writeText(rentReminderMsg);
                 setCopiedReminder(true);
                 setTimeout(() => setCopiedReminder(false), 2000);
               }}
             >
               {copiedReminder ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
-              {copiedReminder ? 'Copied' : 'Copy message'}
+              {copiedReminder ? 'Copied' : 'Copy reminder text'}
             </Button>
           </div>
         </div>
@@ -208,10 +242,21 @@ export function ResidentOverview({
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 rounded-lg font-medium transition-colors cursor-pointer h-8 px-3 text-[13px] bg-ok text-white hover:brightness-110"
+            title="Send portal credentials on WhatsApp"
           >
             <MessageCircle className="size-3.5" />
-            Send via WhatsApp
+            Send Login Credentials
           </a>
+
+          <button
+            type="button"
+            onClick={() => openWhatsApp(r.phone, welcomeMsg)}
+            className="inline-flex items-center gap-1.5 rounded-lg font-medium transition-colors cursor-pointer h-8 px-3 text-[13px] bg-[#EBF0E6] text-[#343B2B] hover:bg-[#CAD7BF] border border-[#CAD7BF]"
+            title="Send full admission welcome message via WhatsApp"
+          >
+            <Sparkles className="size-3.5 text-[#343B2B]" />
+            Send Welcome WhatsApp
+          </button>
 
           <Button size="sm" variant="ghost" onClick={copyCredentials}>
             {copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}

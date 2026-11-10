@@ -10,6 +10,8 @@
  */
 import { q, rpc } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
+import { registerResidents } from '../../lib/residentCode';
+import { normalizePhone } from '../../lib/validation';
 import type {
   AdmissionCharge, AdmissionRow, ResidentCharge, ResidentComplaint, ResidentDetails, ResidentPatch, ResidentPayment, ResidentRow,
 } from './types';
@@ -18,10 +20,12 @@ import type {
 // so their row shapes are asserted here.
 
 /** Active residents of a building, by room number. */
-export function listActiveResidents(buildingId: string): Promise<ResidentRow[]> {
-  return q(
+export async function listActiveResidents(buildingId: string): Promise<ResidentRow[]> {
+  const rows = (await q(
     supabase.from('resident_directory').select('*').eq('building_id', buildingId).eq('status', 'active').order('room_number'),
-  ) as unknown as Promise<ResidentRow[]>;
+  )) as unknown as ResidentRow[];
+  registerResidents(rows);
+  return rows;
 }
 
 /** Single resident directory row (for resident drawer), with room, bed, dues, and portal status. */
@@ -29,6 +33,7 @@ export async function getResidentRow(residentId: string): Promise<ResidentRow | 
   const rows = (await q(
     supabase.from('resident_directory').select('*').eq('id', residentId).limit(1),
   )) as unknown as ResidentRow[];
+  if (rows[0]) registerResidents(rows);
   return rows[0] ?? null;
 }
 
@@ -36,9 +41,11 @@ export async function getResidentRow(residentId: string): Promise<ResidentRow | 
 export async function listPastResidents(buildingId: string): Promise<ResidentRow[]> {
   const adm = await q(supabase.from('admissions').select('resident_id').eq('building_id', buildingId).eq('status', 'completed'));
   if (!adm.length) return [];
-  return q(
+  const rows = (await q(
     supabase.from('resident_directory').select('*').in('id', adm.map((a) => a.resident_id)).order('full_name'),
-  ) as unknown as Promise<ResidentRow[]>;
+  )) as unknown as ResidentRow[];
+  registerResidents(rows);
+  return rows;
 }
 
 /** Open / in-progress complaints of a building (ids only, for the count tile). */
@@ -238,6 +245,51 @@ export async function autoApproveAdmission(
     const data = await res.json().catch(() => ({}));
     throw new Error(data.error || 'Failed to auto-approve admission and activate portal');
   }
+}
+
+/**
+ * Checks if a contact/mobile number is already registered with an active or pending resident in this PG/tenant.
+ * Returns information about the duplicate resident if found.
+ */
+export async function checkContactRegistered(
+  phone: string,
+  excludeResidentId?: string,
+): Promise<{ isDuplicate: boolean; resident?: { id: string; name: string; phone: string; status: string } }> {
+  const norm = normalizePhone(phone);
+  if (!norm || norm.length < 10) return { isDuplicate: false };
+
+  try {
+    const { data: residents, error } = await supabase
+      .from('residents')
+      .select('id, full_name, phone, status')
+      .in('status', ['pending', 'active']);
+
+    if (error) {
+      console.warn('Error checking duplicate contact:', error);
+      return { isDuplicate: false };
+    }
+
+    const match = (residents || []).find((r) => {
+      if (excludeResidentId && r.id === excludeResidentId) return false;
+      return normalizePhone(r.phone) === norm;
+    });
+
+    if (match) {
+      return {
+        isDuplicate: true,
+        resident: {
+          id: match.id,
+          name: match.full_name,
+          phone: match.phone,
+          status: match.status,
+        },
+      };
+    }
+  } catch (err) {
+    console.warn('checkContactRegistered caught error:', err);
+  }
+
+  return { isDuplicate: false };
 }
 
 export interface CreateAdmissionInput {

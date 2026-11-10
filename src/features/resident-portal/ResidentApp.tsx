@@ -28,6 +28,7 @@ import { ResProfile } from './tabs/ResProfile';
 import { BottomNav } from './ui/BottomNav';
 import { BrandHeader } from './ui/Headers';
 import { AccountSuspended } from '../../components/AccountSuspended';
+import { formatResidentCode } from '../../lib/residentCode';
 import './resident-portal.css';
 
 export default function ResidentApp() {
@@ -60,7 +61,7 @@ export default function ResidentApp() {
   const staffPreviewProfile: ResidentProfile | null = selectedResident
     ? {
         resident_id: selectedResident.id,
-        resident_code: selectedResident.resident_code || ('RES-' + String(selectedResident.id).replace(/-/g, '').slice(0, 6).toUpperCase()),
+        resident_code: formatResidentCode(selectedResident),
         full_name: selectedResident.full_name,
         phone: selectedResident.phone,
         email: selectedResident.email,

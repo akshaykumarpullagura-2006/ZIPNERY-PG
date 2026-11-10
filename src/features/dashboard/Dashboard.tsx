@@ -33,6 +33,7 @@ import { RecentComplaintsCard } from './components/RecentComplaintsCard';
 import { PromoCard } from './components/PromoCard';
 import { QuickActions } from './components/QuickActions';
 import { LowStockAlerts } from './components/LowStockAlerts';
+import { TodayHeadcountCard } from './components/TodayHeadcountCard';
 import { VacantRoomsModal } from '../property/components/VacantRoomsModal';
 import { HBars } from '../../components/Charts';
 import type { Complaint } from '../maintenance/types';
@@ -177,7 +178,13 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {/* 5. LOWER ROW: Pending Admissions + Recent Complaints + Promo Banner */}
+            {/* 5. TODAY & HEADCOUNT CARD (Live mess attendance) */}
+            <TodayHeadcountCard
+              buildingId={targetBuildingId}
+              buildings={buildings}
+            />
+
+            {/* 6. LOWER ROW: Pending Admissions + Recent Complaints + Promo Banner */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
               <div className="lg:col-span-1">
                 <RecentAdmissionsCard

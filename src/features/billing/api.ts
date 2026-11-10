@@ -44,24 +44,23 @@ export function listPayments(buildingId: string): Promise<Payment[]> {
   return q(
     supabase
       .from('payment_transactions')
-      .select('id,amount,payment_method,paid_at,status,transaction_reference,reversal_reason,residents(full_name),receipts(receipt_number)')
+      .select('id,amount,payment_method,paid_at,status,transaction_reference,reversal_reason,residents(full_name,phone),receipts(receipt_number)')
       .eq('building_id', buildingId)
       .order('paid_at', { ascending: false })
       .limit(500),
   );
 }
 
-/** Active residents of a building for pickers, alphabetical. */
-export function listBillingResidents(buildingId: string | null): Promise<BillingResident[]> {
-  if (!buildingId) return Promise.resolve([]);
-  return q(
-    supabase
-      .from('resident_directory')
-      .select('id,full_name,room_number,bed_label,outstanding')
-      .eq('building_id', buildingId)
-      .eq('status', 'active')
-      .order('full_name'),
-  ) as unknown as Promise<BillingResident[]>;
+/** Active residents of a building (or all accessible buildings if buildingId is null/'all') for pickers, alphabetical. */
+export function listBillingResidents(buildingId?: string | null): Promise<BillingResident[]> {
+  let query = supabase
+    .from('resident_directory')
+    .select('id,full_name,phone,room_number,bed_label,outstanding,building_id,building_name')
+    .eq('status', 'active');
+  if (buildingId && buildingId !== 'all') {
+    query = query.eq('building_id', buildingId);
+  }
+  return q(query.order('full_name')) as unknown as Promise<BillingResident[]>;
 }
 
 export interface RecordPaymentInput {

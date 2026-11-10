@@ -20,8 +20,9 @@ import { DuesTable } from './components/DuesTable';
 import { GenerateDialog } from './components/GenerateDialog';
 import { PaymentHistoryTable } from './components/PaymentHistoryTable';
 import { PaymentReminderModal } from './components/PaymentReminderModal';
+import { PaymentStatDetailDrawer, type StatDetailType } from './components/PaymentStatDetailDrawer';
 import { ReceiptView } from './components/ReceiptView';
-import { RecordPaymentDrawer } from './components/RecordPaymentDrawer';
+import { RecordPaymentDrawer, type RecordPaymentResidentTarget } from './components/RecordPaymentDrawer';
 import { ReverseDialog } from './components/ReverseDialog';
 
 export default function Payments() {
@@ -29,8 +30,11 @@ export default function Payments() {
   const { buildingId, building } = useBuilding();
   const [tab, setTab] = useState<'dues' | 'history'>('dues');
   const [search, setSearch] = useState('');
+  const [statDetail, setStatDetail] = useState<StatDetailType | null>(null);
+  const [duesFilter, setDuesFilter] = useState<'all' | 'overdue'>('all');
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'month'>('all');
   /** 'pick' = open the drawer with a resident picker. */
-  const [record, setRecord] = useState<{ id: string; full_name: string } | null | 'pick'>(null);
+  const [record, setRecord] = useState<RecordPaymentResidentTarget | null | 'pick'>(null);
   const [remindTarget, setRemindTarget] = useState<ResidentDues | null>(null);
   const [gen, setGen] = useState(false);
   const [charge, setCharge] = useState(false);
@@ -53,6 +57,21 @@ export default function Payments() {
   const confirmed = (history.data ?? []).filter((p) => p.status === 'confirmed');
   const collected = confirmed.filter((p) => p.paid_at.slice(0, 10) >= monthStart).reduce((s, p) => s + Number(p.amount), 0);
   const hist = (history.data ?? []).filter((p) => !search || p.residents.full_name.toLowerCase().includes(search.toLowerCase()));
+
+  const displayedDues = useMemo(() => {
+    if (duesFilter === 'overdue') {
+      return byResident.filter((r) => r.overdue > 0);
+    }
+    return byResident;
+  }, [byResident, duesFilter]);
+
+  const displayedHistory = useMemo(() => {
+    if (historyFilter === 'month') {
+      return hist.filter((p) => p.status === 'confirmed' && p.paid_at.slice(0, 10) >= monthStart);
+    }
+    return hist;
+  }, [hist, historyFilter, monthStart]);
+
   const done = (m: string) => {
     setToast(m);
     reload();
@@ -82,7 +101,6 @@ export default function Payments() {
         }
         imageSrc="/owner-assets/payments-hero.jpg"
         controls={<BuildingPicker />}
-        statsBadge={`${inr(collected)} Collected`}
         primaryAction={{
           label: 'Record Payment',
           onClick: () => setRecord('pick'),
@@ -103,7 +121,7 @@ export default function Payments() {
           </button>
         }
       />
-      <div className="bg-[#FFFEFC] border border-[#DED6CB] rounded-2xl p-4 sm:p-5 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+      <div className="bg-[#FFFEFC] border border-[#ECE5DA] rounded-xl p-4 sm:p-5 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_1px_3px_rgba(48,39,31,0.03)]">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-[#77736B]">Total Collection</span>
           <div className="flex items-baseline gap-3 mt-1">
@@ -121,28 +139,68 @@ export default function Payments() {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-        <StatCard icon={<Wallet className="size-5" />} tone="ok" label="Collected this month" value={inr(collected)} />
+        <StatCard
+          icon={<Wallet className="size-5" />}
+          tone="ok"
+          label="Collected this month"
+          value={inr(collected)}
+          onClick={() => {
+            setStatDetail('collected');
+            setTab('history');
+            setHistoryFilter('month');
+          }}
+          active={tab === 'history' && historyFilter === 'month'}
+          hint="Tap to view breakdown"
+        />
         <StatCard
           icon={<AlertCircle className="size-5" />}
           tone="warn"
           label="Total outstanding"
           value={inr(totalDue)}
-          hint={`${byResident.length} residents`}
+          hint={`${byResident.length} residents · Tap to view`}
+          onClick={() => {
+            setStatDetail('outstanding');
+            setTab('dues');
+            setDuesFilter('all');
+          }}
+          active={tab === 'dues' && duesFilter === 'all'}
         />
         <StatCard
           icon={<AlertCircle className="size-5" />}
           tone="bad"
           label="Overdue"
           value={inr(totalOverdue)}
-          hint={`${byResident.filter((r) => r.overdue > 0).length} residents`}
+          hint={`${byResident.filter((r) => r.overdue > 0).length} residents · Tap to view`}
+          onClick={() => {
+            setStatDetail('overdue');
+            setTab('dues');
+            setDuesFilter('overdue');
+          }}
+          active={tab === 'dues' && duesFilter === 'overdue'}
         />
-        <StatCard icon={<ReceiptIcon className="size-5" />} tone="info" label="Payments recorded" value={confirmed.length} />
+        <StatCard
+          icon={<ReceiptIcon className="size-5" />}
+          tone="info"
+          label="Payments recorded"
+          value={confirmed.length}
+          onClick={() => {
+            setStatDetail('payments');
+            setTab('history');
+            setHistoryFilter('all');
+          }}
+          active={tab === 'history' && historyFilter === 'all'}
+          hint="Tap to view history"
+        />
       </div>
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Tabs
             value={tab}
-            onChange={setTab}
+            onChange={(newTab) => {
+              setTab(newTab as 'dues' | 'history');
+              if (newTab === 'dues') setDuesFilter('all');
+              if (newTab === 'history') setHistoryFilter('all');
+            }}
             tabs={[
               { id: 'dues', label: 'Due Payments' },
               { id: 'history', label: 'Receipts & History' },
@@ -162,15 +220,54 @@ export default function Payments() {
             )}
           </div>
         </div>
+
+        {tab === 'dues' && duesFilter === 'overdue' && (
+          <div className="flex items-center justify-between gap-2 mb-4 px-3.5 py-2 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-rose-900">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="size-4 text-rose-600 shrink-0" />
+              <span>
+                Filtered by <strong>Overdue Payments only</strong> ({displayedDues.length} resident(s) with {inr(totalOverdue)} overdue)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDuesFilter('all')}
+              className="text-xs font-semibold text-rose-700 hover:text-rose-900 underline cursor-pointer shrink-0"
+            >
+              Show all dues
+            </button>
+          </div>
+        )}
+
+        {tab === 'history' && historyFilter === 'month' && (
+          <div className="flex items-center justify-between gap-2 mb-4 px-3.5 py-2 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] text-xs text-emerald-900">
+            <div className="flex items-center gap-2">
+              <Wallet className="size-4 text-emerald-600 shrink-0" />
+              <span>
+                Filtered by <strong>This Month’s Collections</strong> ({displayedHistory.length} receipt(s) totaling {inr(collected)})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHistoryFilter('all')}
+              className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 underline cursor-pointer shrink-0"
+            >
+              Show all history
+            </button>
+          </div>
+        )}
+
         {tab === 'dues' ? (
           <Async state={dues}>
             {() =>
-              byResident.length === 0 ? (
-                <Empty title="No pending dues">Everyone is paid up.</Empty>
+              displayedDues.length === 0 ? (
+                <Empty title={duesFilter === 'overdue' ? 'No overdue payments' : 'No pending dues'}>
+                  {duesFilter === 'overdue' ? 'All dues are current or paid up.' : 'Everyone is paid up.'}
+                </Empty>
               ) : (
                 <DuesTable
-                  rows={byResident}
-                  onCollect={(r) => setRecord({ id: r.id, full_name: r.name })}
+                  rows={displayedDues}
+                  onCollect={(r) => setRecord({ id: r.id, full_name: r.name, phone: r.phone })}
                   onRemind={(r) => setRemindTarget(r)}
                 />
               )
@@ -179,15 +276,55 @@ export default function Payments() {
         ) : (
           <Async state={history}>
             {() =>
-              hist.length === 0 ? (
+              displayedHistory.length === 0 ? (
                 <Empty title="No payments recorded" />
               ) : (
-                <PaymentHistoryTable rows={hist} canReverse={staff?.role === 'owner'} onReceipt={setReceipt} onReverse={setReverse} />
+                <PaymentHistoryTable
+                  rows={displayedHistory}
+                  canReverse={staff?.role === 'owner'}
+                  businessName={staff?.tenant_name || building?.name}
+                  onReceipt={setReceipt}
+                  onReverse={setReverse}
+                />
               )
             }
           </Async>
         )}
       </Card>
+
+      <PaymentStatDetailDrawer
+        type={statDetail}
+        onClose={() => setStatDetail(null)}
+        collectedAmount={collected}
+        totalDueAmount={totalDue}
+        overdueAmount={totalOverdue}
+        totalConfirmedCount={confirmed.length}
+        duesRows={byResident}
+        historyRows={history.data ?? []}
+        monthName={new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}
+        monthStart={monthStart}
+        businessName={staff?.tenant_name || building?.name}
+        onCollectResident={(target) => {
+          setStatDetail(null);
+          setRecord(target);
+        }}
+        onRemindResident={(target) => {
+          setStatDetail(null);
+          setRemindTarget(target);
+        }}
+        onViewReceipt={(p) => {
+          setStatDetail(null);
+          setReceipt(p);
+        }}
+        onViewInTable={(targetTab, filter) => {
+          setTab(targetTab);
+          if (targetTab === 'dues' && (filter === 'all' || filter === 'overdue')) {
+            setDuesFilter(filter);
+          } else if (targetTab === 'history' && (filter === 'all' || filter === 'month')) {
+            setHistoryFilter(filter);
+          }
+        }}
+      />
 
       <RecordPaymentDrawer
         open={record !== null}
@@ -211,6 +348,7 @@ export default function Payments() {
       )}
       <AddChargeDrawer
         open={charge}
+        buildingId={buildingId}
         onClose={() => setCharge(false)}
         onDone={(m) => {
           setCharge(false);

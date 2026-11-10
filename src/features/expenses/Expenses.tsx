@@ -3,14 +3,13 @@
  * Paid/outstanding come from recorded expense payments, never from editable totals.
  */
 import { useMemo, useState } from 'react';
-import { AlertCircle, Download, Plus, Receipt, Search, Wallet } from 'lucide-react';
+import { Calendar, Download, Plus, Receipt, RotateCcw, Search, Wallet, X } from 'lucide-react';
 import { useAsync } from '../../lib/hooks';
 import { downloadCsv, fmtDate, inr, isoDate, label } from '../../lib/format';
 import { useBuilding } from '../access/useBuilding';
 import { Async, Badge, Button, Card, Empty, Input, Select, StatCard, Table, Tabs, Td, Toast } from '../../components/ui';
 import { BuildingPicker } from '../../components/BuildingPicker';
 import { listExpenseCategories } from './api';
-import { payStatus } from './payStatus';
 import { useExpenses } from './useExpenses';
 import { AddExpenseDrawer } from './components/AddExpenseDrawer';
 import { ExpenseDetail } from './components/ExpenseDetail';
@@ -26,9 +25,9 @@ export default function Expenses() {
   const [toast, setToast] = useState<string | null>(null);
   // Filters
   const [cat, setCat] = useState('');
-  const [ps, setPs] = useState('');
   const [search, setSearch] = useState('');
-  const [month, setMonth] = useState(isoDate().slice(0, 7));
+  const defaultMonth = isoDate().slice(0, 7);
+  const [month, setMonth] = useState(defaultMonth);
   const st = useExpenses(buildingId);
   const cats = useAsync(() => listExpenseCategories(), []);
 
@@ -38,10 +37,9 @@ export default function Expenses() {
         (e) =>
           (!month || e.expense_date.startsWith(month)) &&
           (!cat || e.category_id === cat) &&
-          (!ps || payStatus(e) === ps) &&
           (!search || `${e.title} ${e.vendors?.name ?? ''}`.toLowerCase().includes(search.toLowerCase())),
       ),
-    [st.data, month, cat, ps, search],
+    [st.data, month, cat, search],
   );
   const sum = (k: 'total_amount' | 'paid_amount' | 'outstanding_amount') => rows.reduce((s, e) => s + Number(e[k]), 0);
   const open = (st.data ?? []).find((e) => e.id === openId) ?? null;
@@ -57,10 +55,8 @@ export default function Expenses() {
       vendor: e.vendors?.name ?? '',
       recorded_by: e.recorded_by ? `${e.recorded_by.name}${e.recorded_by.role ? ` (${e.recorded_by.role})` : ''}` : '—',
       source: e.source_type,
-      total: e.total_amount,
-      paid: e.paid_amount,
-      outstanding: e.outstanding_amount,
-      status: payStatus(e),
+      amount: e.total_amount,
+      status: 'paid',
     })));
 
   return (
@@ -76,7 +72,6 @@ export default function Expenses() {
         }
         imageSrc="/owner-assets/payments-hero.jpg"
         controls={<BuildingPicker />}
-        statsBadge={rows.length > 0 ? `${inr(sum('total_amount'))} Total Incurred` : undefined}
         primaryAction={{
           label: 'Add Expense',
           onClick: () => setAdd(true),
@@ -100,53 +95,150 @@ export default function Expenses() {
         <Vendors />
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
-            <StatCard icon={<Receipt className="size-5" />} label="Total incurred" value={inr(sum('total_amount'))} hint={monthLabel} />
-            <StatCard icon={<Wallet className="size-5" />} tone="ok" label="Amount paid" value={inr(sum('paid_amount'))} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
             <StatCard
-              icon={<AlertCircle className="size-5" />}
-              tone="bad"
-              label="Outstanding"
-              value={inr(sum('outstanding_amount'))}
-              onClick={() => setPs('unpaid')}
+              icon={<Receipt className="size-5" />}
+              label="Total expenses paid"
+              value={inr(sum('total_amount'))}
+              hint={monthLabel}
+            />
+            <StatCard
+              icon={<Wallet className="size-5" />}
+              tone="ok"
+              label="Expenses recorded"
+              value={`${rows.length} paid`}
+              hint={`${cats.data?.length ?? 0} expense categories`}
             />
           </div>
+
           <Card>
-            <div className="flex flex-wrap gap-2 mb-4">
-              <label className="relative">
-                <span className="sr-only">Search</span>
-                <Search className="size-4 text-muted absolute left-3 top-3" aria-hidden />
-                <Input
-                  placeholder="Search title or vendor…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="pl-9 w-56"
-                />
-              </label>
-              <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-40" aria-label="Month" />
-              <Select value={cat} onChange={(e) => setCat(e.target.value)} className="w-48" aria-label="Category">
-                <option value="">All categories</option>
-                {(cats.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </Select>
-              <Select value={ps} onChange={(e) => setPs(e.target.value)} className="w-40" aria-label="Payment status">
-                <option value="">Any payment status</option>
-                <option value="paid">Paid</option>
-                <option value="partially_paid">Partially paid</option>
-                <option value="unpaid">Unpaid</option>
-                <option value="overdue">Overdue</option>
-              </Select>
-              <div className="flex-1" />
-              <Button variant="secondary" disabled={!rows.length} onClick={exportCsv}>
-                <Download className="size-4" />
-                CSV
-              </Button>
+            {/* Integrated, Compact Filter Toolbar */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 mb-3 pb-3 border-b border-[#ECE5DA]/70">
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+                {/* Search */}
+                <div className="relative w-full sm:w-56 shrink-0">
+                  <Search className="size-3.5 text-[#A8A29E] absolute left-2.5 top-2.5" aria-hidden />
+                  <Input
+                    placeholder="Search title or vendor…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="pl-8 text-xs h-8.5 w-full bg-[#FAF8F5] border-[#DED6CB] focus:bg-white"
+                  />
+                  {search && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch('')}
+                      className="absolute right-2 top-2 p-0.5 text-[#A8A29E] hover:text-[#1F1A16] cursor-pointer"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Month Picker with Calendar icon */}
+                <div className="flex items-center gap-1.5 h-8.5 px-2.5 rounded-lg border border-[#DED6CB] bg-[#FAF8F5] hover:bg-white transition-colors shrink-0">
+                  <Calendar className="size-3.5 text-[#77736B] shrink-0" />
+                  <input
+                    type="month"
+                    value={month}
+                    onChange={(e) => setMonth(e.target.value)}
+                    className="bg-transparent text-xs font-medium text-[#1F1A16] focus:outline-none cursor-pointer"
+                    aria-label="Month"
+                  />
+                  {month && (
+                    <button
+                      type="button"
+                      onClick={() => setMonth('')}
+                      title="Clear month filter (All time)"
+                      className="text-[#A8A29E] hover:text-[#1F1A16] p-0.5 cursor-pointer"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Category Select */}
+                <div className="shrink-0">
+                  <Select
+                    value={cat}
+                    onChange={(e) => setCat(e.target.value)}
+                    className="text-xs h-8.5 w-[145px] font-medium bg-[#FAF8F5] border-[#DED6CB] hover:bg-white transition-colors cursor-pointer"
+                    aria-label="Category"
+                  >
+                    <option value="">All Categories</option>
+                    {(cats.data ?? []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                {/* Reset Filters */}
+                {(cat || search || month !== defaultMonth) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch('');
+                      setCat('');
+                      setMonth(defaultMonth);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-[#77736B] hover:text-[#1F1A16] hover:bg-[#F5F0E8] transition-colors cursor-pointer shrink-0"
+                  >
+                    <RotateCcw className="size-3" />
+                    <span>Reset</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Right: Record count & CSV export */}
+              <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+                <span className="text-[11.5px] font-semibold text-[#77736B] px-2.5 py-1 rounded-lg bg-[#FAF8F5] border border-[#ECE5DA]">
+                  {rows.length} record{rows.length === 1 ? '' : 's'}
+                </span>
+                <Button variant="secondary" size="sm" disabled={!rows.length} onClick={exportCsv} className="h-8.5 text-xs gap-1.5 px-3">
+                  <Download className="size-3.5" />
+                  <span>CSV</span>
+                </Button>
+              </div>
             </div>
+
+            {/* Active Filter Tags */}
+            {(cat || search || !month) && (
+              <div className="flex items-center gap-1.5 flex-wrap mb-3 text-xs">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#77736B] mr-1">Active:</span>
+                {!month && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FAF8F5] border border-[#ECE5DA] text-[#30271F] font-medium text-[11.5px]">
+                    All time
+                    <button type="button" onClick={() => setMonth(defaultMonth)} className="hover:text-red-600 cursor-pointer">
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                )}
+                {cat && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FAF8F5] border border-[#ECE5DA] text-[#30271F] font-medium text-[11.5px]">
+                    Category: {(cats.data ?? []).find((c) => c.id === cat)?.name || cat}
+                    <button type="button" onClick={() => setCat('')} className="hover:text-red-600 cursor-pointer">
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                )}
+                {search && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FAF8F5] border border-[#ECE5DA] text-[#30271F] font-medium text-[11.5px]">
+                    "{search}"
+                    <button type="button" onClick={() => setSearch('')} className="hover:text-red-600 cursor-pointer">
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                )}
+              </div>
+            )}
             <Async state={st}>
               {() =>
                 rows.length === 0 ? (
                   <Empty title="No expenses match" action={<Button onClick={() => setAdd(true)}>Add expense</Button>} />
                 ) : (
-                  <Table head={['Date', 'Expense', 'Category', 'Vendor', 'Recorded by', 'Total', 'Paid', 'Outstanding', 'Status', '']}>
+                  <Table head={['Date', 'Expense', 'Category', 'Vendor', 'Recorded by', 'Amount', 'Status', '']}>
                     {rows.map((e) => (
                       <tr key={e.id} className="hover:bg-subtle/60">
                         <Td>{fmtDate(e.expense_date)}</Td>
@@ -170,10 +262,8 @@ export default function Expenses() {
                             <span className="text-muted">—</span>
                           )}
                         </Td>
-                        <Td className="tabular">{inr(e.total_amount)}</Td>
-                        <Td className="tabular">{inr(e.paid_amount)}</Td>
-                        <Td className="tabular">{Number(e.outstanding_amount) > 0 ? inr(e.outstanding_amount) : '—'}</Td>
-                        <Td><Badge status={payStatus(e)} /></Td>
+                        <Td className="tabular font-semibold text-ink">{inr(e.total_amount)}</Td>
+                        <Td><Badge status="paid">Paid</Badge></Td>
                         <Td><Button variant="ghost" size="sm" onClick={() => setOpenId(e.id)}>View</Button></Td>
                       </tr>
                     ))}

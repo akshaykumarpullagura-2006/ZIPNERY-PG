@@ -3,10 +3,11 @@ import type { Dispatch, SetStateAction } from 'react';
 import { Field, Input, Select } from '../../../components/ui';
 import type { ResidentForm } from '../types';
 
-export function DetailsStep({ res, setRes, errs }: {
+export function DetailsStep({ res, setRes, errs, onPhoneBlur }: {
   res: ResidentForm;
   setRes: Dispatch<SetStateAction<ResidentForm>>;
   errs: Record<string, string>;
+  onPhoneBlur?: (phone: string) => void;
 }) {
   const setR = (k: keyof ResidentForm) => (e: { target: { value: string } }) => setRes({ ...res, [k]: e.target.value });
   return (
@@ -15,7 +16,21 @@ export function DetailsStep({ res, setRes, errs }: {
         {(id) => <Input id={id} value={res.full_name} onChange={setR('full_name')} />}
       </Field>
       <Field label="Mobile number" required error={errs.phone}>
-        {(id) => <Input id={id} value={res.phone} onChange={setR('phone')} inputMode="tel" placeholder="+91 98765 43210" />}
+        {(id) => (
+          <Input
+            id={id}
+            value={res.phone}
+            onChange={(e) => {
+              setR('phone')(e);
+              if (errs.phone === 'Contact is already registered') {
+                onPhoneBlur?.(e.target.value);
+              }
+            }}
+            onBlur={() => onPhoneBlur?.(res.phone)}
+            inputMode="tel"
+            placeholder="+91 98765 43210"
+          />
+        )}
       </Field>
       <Field label="Email" error={errs.email} hint="Optional: Used for notices & updates">
         {(id) => <Input id={id} type="email" value={res.email} onChange={setR('email')} />}

@@ -35,7 +35,7 @@ export interface Payment {
   status: string;
   transaction_reference: string | null;
   reversal_reason: string | null;
-  residents: { full_name: string };
+  residents: { full_name: string; phone?: string; resident_code?: string | null };
   receipts: ReceiptRef;
 }
 
@@ -43,6 +43,8 @@ export interface Payment {
 export interface BillingResident {
   id: string;
   full_name: string;
+  phone?: string;
+  resident_code?: string | null;
   room_number: string;
   bed_label: string;
   outstanding: number;

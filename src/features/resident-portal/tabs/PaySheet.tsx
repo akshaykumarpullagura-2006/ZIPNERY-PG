@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { Banknote, Building2, Smartphone } from 'lucide-react';
 import { useAsync } from '../../../lib/hooks';
 import { fmtDate, inr, isoDate } from '../../../lib/format';
+import { cx } from '../../../lib/cx';
 import { Async, Badge, Button, Drawer } from '../../../components/ui';
 import { listMyCharges } from '../api';
 import { openCharges } from '../money';
@@ -48,18 +49,39 @@ export function PaySheet({ p, onClose }: { p: ResidentProfile; onClose: () => vo
             <p className="text-[13px] text-ok">You have no pending dues. Your next rent will appear here once it is billed.</p>
           ) : (
             <ul className="divide-y divide-line text-[13px]">
-              {open.map((c) => (
-                <li key={c.id} className="flex items-center justify-between gap-3 py-2.5">
-                  <span className="min-w-0">
-                    <span className="block font-medium truncate">{c.description}</span>
-                    <span className="text-[12px] text-muted">Due {fmtDate(c.due_date)}</span>
-                  </span>
-                  <span className="text-right">
-                    <span className="block tabular font-semibold">{inr(c.balance, true)}</span>
-                    {c.due_date < today ? <Badge status="overdue" /> : <Badge status="unpaid">Due</Badge>}
-                  </span>
-                </li>
-              ))}
+              {open.map((c) => {
+                const isFine = c.charge_type === 'late_fee';
+                return (
+                  <li
+                    key={c.id}
+                    className={cx('flex items-center justify-between gap-3 py-2.5', isFine && 'bg-rose-50/70 -mx-2 px-2 rounded-lg')}
+                  >
+                    <span className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="block font-medium truncate">{c.description}</span>
+                        {isFine && (
+                          <span className="text-[9.5px] font-bold uppercase tracking-wider bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded border border-rose-300">
+                            Fine
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[12px] text-muted">Due {fmtDate(c.due_date)}</span>
+                    </span>
+                    <span className="text-right">
+                      <span className={cx('block tabular font-semibold', isFine && 'text-rose-700 font-bold')}>
+                        {inr(c.balance, true)}
+                      </span>
+                      {isFine ? (
+                        <span className="text-[11px] font-semibold text-rose-600">Fine Due</span>
+                      ) : c.due_date < today ? (
+                        <Badge status="overdue" />
+                      ) : (
+                        <Badge status="unpaid">Due</Badge>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )
         }

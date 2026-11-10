@@ -1,7 +1,7 @@
 /** Slide-in menu from the kitchen Home header: every kitchen screen, the owner console (staff only) and sign out. */
 import { useEffect } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { CalendarDays, ClipboardList, Headphones, Home, LayoutDashboard, LogOut, Package, User, UtensilsCrossed, X } from 'lucide-react';
+import { CalendarDays, ClipboardList, Headphones, Home, LayoutDashboard, LogOut, Package, Star, User, UtensilsCrossed, X } from 'lucide-react';
 import { cx } from '../../../../lib/cx';
 import { useAuth } from '../../../access/useAuth';
 import { useBuilding } from '../../../access/useBuilding';
@@ -23,6 +23,7 @@ export function KitchenSideMenu({ name, open, onClose }: { name: string; open: b
     { to: `${base}/menu`, label: 'Menu planner', icon: CalendarDays },
     { to: `${base}/stock`, label: 'Stock', icon: Package },
     { to: `${base}/history`, label: 'Cooking history', icon: ClipboardList },
+    { to: `${base}/reviews`, label: 'Food reviews', icon: Star },
     { to: `${base}/profile`, label: 'Profile', icon: User },
   ];
 

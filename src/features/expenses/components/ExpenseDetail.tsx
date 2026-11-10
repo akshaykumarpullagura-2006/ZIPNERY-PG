@@ -36,12 +36,6 @@ export function ExpenseDetail({ e, onClose, onChanged }: { e: ExpenseRow; onClos
     }
   };
 
-  const totals: [string, number][] = [
-    ['Total', e.total_amount],
-    ['Paid', e.paid_amount],
-    ['Outstanding', e.outstanding_amount],
-  ];
-
   return (
     <Drawer open onClose={onClose} title="Expense details">
       <div>
@@ -62,13 +56,18 @@ export function ExpenseDetail({ e, onClose, onChanged }: { e: ExpenseRow; onClos
           </p>
         )}
       </div>
-      <div className="grid grid-cols-3 gap-2 text-[13px]">
-        {totals.map(([k, v]) => (
-          <div key={k} className="rounded-lg border border-line p-3">
-            <p className="text-muted text-[12px]">{k}</p>
-            <p className="font-semibold tabular">{inr(v, true)}</p>
-          </div>
-        ))}
+      <div className="grid grid-cols-2 gap-2 text-[13px]">
+        <div className="rounded-lg border border-line p-3">
+          <p className="text-muted text-[12px]">Amount Paid</p>
+          <p className="font-semibold tabular text-brand-700">{inr(e.total_amount, true)}</p>
+        </div>
+        <div className="rounded-lg border border-line p-3">
+          <p className="text-muted text-[12px]">Status</p>
+          <p className="font-semibold text-ok flex items-center gap-1.5 mt-0.5">
+            <span className="size-2 rounded-full bg-emerald-500" />
+            Paid & Settled
+          </p>
+        </div>
       </div>
       {e.description && <p className="text-[13px]">{e.description}</p>}
       <RecordAttachments kind="expense_invoice" recordId={e.id} title="Invoices & bills" />

@@ -119,7 +119,7 @@ export default function Buildings() {
           ) : (
             <div className="space-y-5">
               {building && (
-                <div className="bg-[#FFFEFC] border border-[#DED6CB] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+                <div className="bg-[#FFFEFC] border border-[#ECE5DA] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_1px_3px_rgba(48,39,31,0.03)]">
                   <div className="flex items-center gap-3.5">
                     <div className="size-12 rounded-2xl bg-[#EBF0E6] text-[#343B2B] flex items-center justify-center shrink-0">
                       <Building2 className="size-6" />
@@ -249,6 +249,7 @@ export default function Buildings() {
             bed_label: transferBed.label,
           }}
           buildingId={buildingId}
+          buildingName={building?.name}
           onClose={() => setTransferBed(null)}
           onDone={(msg) => {
             setTransferBed(null);

@@ -115,7 +115,7 @@ export default function Residents() {
             tone="warn"
             label="Open complaints"
             value={(complaints.data ?? []).length}
-            onClick={() => nav('/app/complaints')}
+            onClick={() => nav('../complaints')}
           />
         </div>
       )}
@@ -260,6 +260,7 @@ export default function Residents() {
           target={{
             name: remindResident.full_name,
             phone: remindResident.phone,
+            code: formatResidentCode(remindResident),
             totalDue: Number(remindResident.outstanding),
             overdue: Number(remindResident.outstanding),
             room: remindResident.room_number,

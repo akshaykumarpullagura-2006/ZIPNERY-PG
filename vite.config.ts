@@ -78,11 +78,18 @@ function authApiPlugin() {
               try {
                 const { data: resRows } = await supabaseAdmin
                   .from('residents')
-                  .select('id, user_id, email, phone, status');
-                const matched = (resRows || []).find((r: any) =>
-                  (r.resident_code && r.resident_code.toUpperCase() === clean.toUpperCase()) ||
-                  ('RES-' + String(r.id).replace(/-/g, '').slice(0, 6).toUpperCase()) === clean.toUpperCase()
-                );
+                  .select('id, user_id, email, phone, status, created_at')
+                  .order('created_at', { ascending: true });
+                const rawNum = parseInt(clean.replace(/\D/g, ''), 10);
+                const matched = (resRows || []).find((r: any, idx: number) => {
+                  const seqCode = `RES-${String(idx + 1).padStart(6, '0')}`;
+                  return (
+                    (r.resident_code && r.resident_code.toUpperCase() === clean.toUpperCase()) ||
+                    seqCode === clean.toUpperCase() ||
+                    (!isNaN(rawNum) && idx + 1 === rawNum) ||
+                    ('RES-' + String(r.id).replace(/-/g, '').slice(0, 6).toUpperCase()) === clean.toUpperCase()
+                  );
+                });
                 if (matched?.user_id) {
                   const { data: mem } = await supabaseAdmin.from('tenant_memberships').select('status').eq('user_id', matched.user_id).maybeSingle();
                   if (mem?.status === 'suspended' || matched.status === 'blocked') {

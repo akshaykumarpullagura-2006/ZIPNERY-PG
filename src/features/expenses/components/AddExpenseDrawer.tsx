@@ -6,7 +6,7 @@ import { useRef, useState } from 'react';
 import { Paperclip, X } from 'lucide-react';
 import { ApiError, newKey } from '../../../lib/api';
 import { useAsync, useMutation } from '../../../lib/hooks';
-import { inr, isoDate } from '../../../lib/format';
+import { isoDate } from '../../../lib/format';
 import { useBuilding } from '../../access/useBuilding';
 import { Button, Drawer, ErrorBanner, Field, Input, Select, Textarea } from '../../../components/ui';
 import { uploadFile } from '../../files/api';
@@ -28,13 +28,10 @@ export function AddExpenseDrawer({ open, onClose, onDone, maintenance }: {
     category: '',
     vendor: '',
     date: isoDate(),
-    due: '',
     subtotal: '',
-    tax: '0',
-    description: '',
-    paid: '',
     method: 'upi',
     reference: '',
+    description: '',
   });
   const [key, setKey] = useState(newKey);
   const [invoice, setInvoice] = useState<File | null>(null);
@@ -43,19 +40,20 @@ export function AddExpenseDrawer({ open, onClose, onDone, maintenance }: {
 
   // create_expense is idempotent on `key`, so retrying after a failed upload does not duplicate the expense.
   const m = useMutation(async () => {
+    const amt = Number(f.subtotal);
     const id = await createExpense({
       buildingId,
       categoryId: f.category,
       title: f.title,
       description: f.description || null,
       expenseDate: f.date,
-      dueDate: f.due || null,
-      subtotal: Number(f.subtotal),
-      tax: Number(f.tax || 0),
+      dueDate: null,
+      subtotal: amt,
+      tax: 0,
       vendorId: f.vendor || null,
       sourceType: maintenance ? 'maintenance' : 'general',
       sourceId: maintenance?.id ?? null,
-      initialPayment: Number(f.paid) > 0 ? { amount: Number(f.paid), method: f.method, reference: f.reference } : null,
+      initialPayment: amt > 0 ? { amount: amt, method: f.method, reference: f.reference } : null,
       idempotencyKey: key,
     });
     if (invoice) {
@@ -72,7 +70,6 @@ export function AddExpenseDrawer({ open, onClose, onDone, maintenance }: {
   });
 
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const total = Number(f.subtotal || 0) + Number(f.tax || 0);
   const catRows = (cats.data ?? []).filter((c) => !maintenance || c.is_maintenance);
 
   const save = async () => {
@@ -80,7 +77,7 @@ export function AddExpenseDrawer({ open, onClose, onDone, maintenance }: {
       // New intent → new idempotency key.
       setKey(newKey());
       setInvoice(null);
-      setF({ ...f, title: '', subtotal: '', tax: '0', paid: '', reference: '', description: '' });
+      setF({ ...f, title: '', subtotal: '', reference: '', description: '' });
       onDone('Expense saved');
     }
   };
@@ -127,18 +124,29 @@ export function AddExpenseDrawer({ open, onClose, onDone, maintenance }: {
             </Select>
           )}
         </Field>
-        <Field label="Expense date" required>{(id) => <Input id={id} type="date" value={f.date} onChange={set('date')} />}</Field>
-        <Field label="Due date">{(id) => <Input id={id} type="date" value={f.due} onChange={set('due')} />}</Field>
-        <Field label="Amount before tax (₹)" required>
-          {(id) => <Input id={id} type="number" min={0} step="0.01" value={f.subtotal} onChange={set('subtotal')} />}
-        </Field>
-        <Field label="Tax (₹)">
-          {(id) => <Input id={id} type="number" min={0} step="0.01" value={f.tax} onChange={set('tax')} />}
+        <Field label="Payment date" required>{(id) => <Input id={id} type="date" value={f.date} onChange={set('date')} />}</Field>
+        <Field label="Amount paid (₹)" required>
+          {(id) => <Input id={id} type="number" min={0} step="0.01" placeholder="e.g. 5000" value={f.subtotal} onChange={set('subtotal')} />}
         </Field>
       </div>
-      <p className="text-[13px]">
-        Total: <b className="tabular">{inr(total, true)}</b>
-      </p>
+
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Payment method" required>
+          {(id) => (
+            <Select id={id} value={f.method} onChange={set('method')}>
+              <option value="upi">UPI / GPay / PhonePe</option>
+              <option value="cash">Cash</option>
+              <option value="bank_transfer">Bank transfer / NEFT</option>
+              <option value="card">Card</option>
+              <option value="cheque">Cheque</option>
+            </Select>
+          )}
+        </Field>
+        <Field label="Reference / UTR (optional)">
+          {(id) => <Input id={id} placeholder="e.g. UTR or Ref no." value={f.reference} onChange={set('reference')} />}
+        </Field>
+      </div>
+
       <Field label="Description">{(id) => <Textarea id={id} value={f.description} onChange={set('description')} />}</Field>
 
       <div className="space-y-1.5">
@@ -181,27 +189,6 @@ export function AddExpenseDrawer({ open, onClose, onDone, maintenance }: {
           <p className="text-[12px] text-muted">Optional. PDF, JPG, PNG or WEBP up to 5 MB.</p>
         )}
       </div>
-
-      <fieldset className="rounded-lg border border-line p-3 space-y-3">
-        <legend className="text-[13px] font-medium px-1">Initial payment (optional)</legend>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Amount paid (₹)">
-            {(id) => <Input id={id} type="number" min={0} max={total} value={f.paid} onChange={set('paid')} />}
-          </Field>
-          <Field label="Method" required={Number(f.paid) > 0}>
-            {(id) => (
-              <Select id={id} value={f.method} onChange={set('method')}>
-                <option value="upi">UPI</option>
-                <option value="cash">Cash</option>
-                <option value="bank_transfer">Bank transfer</option>
-                <option value="cheque">Cheque</option>
-                <option value="card">Card</option>
-              </Select>
-            )}
-          </Field>
-        </div>
-        <Field label="Transaction reference">{(id) => <Input id={id} value={f.reference} onChange={set('reference')} />}</Field>
-      </fieldset>
     </Drawer>
   );
 }
