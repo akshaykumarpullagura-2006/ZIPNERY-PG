@@ -4,13 +4,31 @@ import { Bell } from 'lucide-react';
 import { useAsync } from '../../../lib/hooks';
 import { relTime } from '../../../lib/format';
 import { cx } from '../../../lib/cx';
-import { listNotifications, markNotificationsRead } from '../api';
+import { listNotifications, markNotificationsRead, subscribeNotifications } from '../api';
+import { NOTIFICATIONS_UPDATED_EVENT } from '../notificationCounts';
 
 export function NotificationBell({ dark }: { dark?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const st = useAsync(() => listNotifications(), []);
   const unread = (st.data ?? []).filter((n) => !n.read_at).length;
+  const reloadRef = useRef(st.reload);
+  reloadRef.current = st.reload;
+
+  // Keep the unread badge in sync via realtime updates, tab focus, and periodic polling.
+  useEffect(() => {
+    const unsub = subscribeNotifications(() => reloadRef.current());
+    const onFocus = () => reloadRef.current();
+    window.addEventListener('focus', onFocus);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') reloadRef.current();
+    }, 15_000);
+    return () => {
+      unsub();
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(timer);
+    };
+  }, []);
 
   // Close when clicking outside the panel.
   useEffect(() => {
@@ -24,7 +42,10 @@ export function NotificationBell({ dark }: { dark?: boolean }) {
 
   const toggle = async () => {
     setOpen(!open);
-    if (!open && unread) await markNotificationsRead().catch(() => undefined);
+    if (!open && unread) {
+      await markNotificationsRead().catch(() => undefined);
+      window.dispatchEvent(new Event(NOTIFICATIONS_UPDATED_EVENT));
+    }
     // Refresh on close so the unread badge reflects what was just read.
     if (open) st.reload();
   };
@@ -41,11 +62,12 @@ export function NotificationBell({ dark }: { dark?: boolean }) {
         {unread > 0 && (
           <span
             className={cx(
-              'absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-bad text-white',
-              'text-[10px] font-semibold grid place-items-center',
+              'absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-bad text-white',
+              'text-[10px] font-bold leading-none grid place-items-center tabular-nums ring-2',
+              dark ? 'ring-black/20' : 'ring-white',
             )}
           >
-            {unread}
+            {unread > 99 ? '99+' : unread}
           </span>
         )}
       </button>

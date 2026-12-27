@@ -35,6 +35,8 @@ export interface ChatMessage {
 
 export interface AppNotification {
   id: string;
+  type?: string;
+  entity_type?: string | null;
   title: string;
   body: string | null;
   created_at: string;

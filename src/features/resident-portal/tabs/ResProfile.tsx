@@ -1,12 +1,14 @@
 /** Resident profile: stay details (read-only; corrections go through the PG office) and sign out. */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, HelpCircle, LogOut, Mail, MapPin, Phone, ShieldCheck } from 'lucide-react';
-import { fmtDate, inr } from '../../../lib/format';
+import { ArrowLeftRight, Building2, CheckCircle2, HelpCircle, LogOut, Mail, MapPin, Phone, ShieldCheck } from 'lucide-react';
+import { fmtDate, fmtDateTime, inr } from '../../../lib/format';
+import { useAsync, useMutation } from '../../../lib/hooks';
 import { useAuth } from '../../access/useAuth';
-import { Avatar, Button } from '../../../components/ui';
+import { Avatar, Button, Toast } from '../../../components/ui';
 import { PgLogo } from '../../../components/PgLogo';
 import { formatResidentCode } from '../../../lib/residentCode';
+import { acceptRoomTransfer, listMyRoomTransfers } from '../api';
 import type { ResidentProfile } from '../types';
 import { TopBar } from '../ui/Headers';
 
@@ -22,11 +24,14 @@ function Row({ k, v }: { k: string; v: ReactNode }) {
 export function ResProfile({ p }: { p: ResidentProfile }) {
   const { signOut } = useAuth();
   const nav = useNavigate();
+  const transfers = useAsync(() => listMyRoomTransfers(), []);
+  const acceptTransfer = useMutation((id: string) => acceptRoomTransfer(id));
+  const [toast, setToast] = useState<string | null>(null);
 
   return (
     <>
       <TopBar title="Profile" />
-      <section className="resident-profile-hero -mt-4 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 pt-6 pb-8 mb-4">
+      <section className="resident-profile-hero -mt-4 lg:mt-0 -mx-4 lg:mx-0 px-4 lg:px-6 pt-6 pb-8 mb-4">
         <div className="relative z-10 flex items-center gap-3.5">
           <span className="resident-profile-avatar rounded-full shrink-0">
             <Avatar name={p.full_name} size={60} />
@@ -150,6 +155,68 @@ export function ResProfile({ p }: { p: ResidentProfile }) {
         </div>
       </section>
 
+      {/* Room & Money Transfer History */}
+      {(transfers.data ?? []).length > 0 && (
+        <section className="resident-profile-card p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <span className="resident-notice-icon size-8 rounded-lg grid place-items-center">
+              <ArrowLeftRight className="size-4" />
+            </span>
+            <div>
+              <p className="resident-section-eyebrow">Room &amp; rent history</p>
+              <h2 className="text-[16px] font-semibold">Transfer &amp; swap history</h2>
+            </div>
+          </div>
+          <ul className="divide-y divide-[#EDE2D1]">
+            {(transfers.data ?? []).map((t) => {
+              const diff = Number(t.rent_difference || 0);
+              return (
+                <li key={t.id} className="py-3 first:pt-1 last:pb-0 space-y-2 text-[13px]">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="font-semibold text-[#29241D]">
+                      {t.transfer_kind === 'swap' ? 'Bed Swap' : 'Room Transfer'} · {fmtDateTime(t.created_at)}
+                    </span>
+                    {t.status === 'accepted' ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#EDF5EF] text-[#4E9B65] px-2.5 py-0.5 text-[11px] font-semibold">
+                        <CheckCircle2 className="size-3" />
+                        Accepted {t.accepted_at ? `(${fmtDate(t.accepted_at)})` : ''}
+                      </span>
+                    ) : t.status === 'rejected' ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 text-rose-700 px-2.5 py-0.5 text-[11px] font-semibold">
+                        Rejected {t.rejected_at ? `(${fmtDate(t.rejected_at)})` : ''}
+                      </span>
+                    ) : (
+                      <Button
+                        size="sm"
+                        busy={acceptTransfer.busy}
+                        onClick={async () => {
+                          if ((await acceptTransfer.run(t.id)) !== undefined) {
+                            setToast('Room transfer & terms accepted');
+                            transfers.reload();
+                          }
+                        }}
+                      >
+                        Accept
+                      </Button>
+                    )}
+                  </div>
+                  <p className="text-[#766D60]">
+                    From <b>{t.from_building_name ? `${t.from_building_name} · ` : ''}Room {t.from_room_number} · Bed {t.from_bed_label}</b> ({inr(t.from_monthly_rent)}/mo)
+                    {' → '}
+                    To <b>{t.to_building_name ? `${t.to_building_name} · ` : ''}Room {t.to_room_number} · Bed {t.to_bed_label}</b> ({inr(t.to_monthly_rent)}/mo)
+                  </p>
+                  <p className="text-[12px] text-[#766D60]">
+                    Paid: <b>{inr(t.amount_paid)}</b>{t.paid_until ? ` (until ${fmtDate(t.paid_until)})` : ''} · Change: <b>{diff === 0 ? 'No change' : `${diff > 0 ? `+${inr(diff)} increased` : `-${inr(Math.abs(diff))} decreased`}`}</b>{t.remaining_months > 1 ? ` × ${t.remaining_months} mos` : ''} · Remaining/Next due: <b>{inr(t.next_due_amount || t.to_monthly_rent)}</b> · Deposit: <b>{inr(t.deposit_amount)}</b>
+                    {t.notes ? ` · Note: ${t.notes}` : ''}
+                    {t.rejection_reason ? ` · Rejection reason: ${t.rejection_reason}` : ''}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       {/* Account details */}
       <section className="resident-profile-card p-4">
         <div className="flex items-center gap-2 mb-2">
@@ -173,12 +240,13 @@ export function ResProfile({ p }: { p: ResidentProfile }) {
         className="resident-logout w-full"
         onClick={async () => {
           await signOut();
-          nav('/');
+          nav('/resident');
         }}
       >
         <LogOut className="size-4" />
         Sign out
       </Button>
+      <Toast message={toast} onDone={() => setToast(null)} />
     </>
   );
 }

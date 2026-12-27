@@ -6,7 +6,7 @@ import { addDays, isoDate } from '../../../lib/format';
 import { cx } from '../../../lib/cx';
 import { Async, Button, Card, Empty, Input, Table, Td } from '../../../components/ui';
 import { getMealCounts, listMealReviews } from '../api';
-import { MEALS } from '../meals';
+import { ALL_MEALS } from '../meals';
 import type { MealType } from '../types';
 
 function getInitialMeal(): MealType {
@@ -38,6 +38,7 @@ export function TodayHeadcount({
     const map: Record<MealType, { avg: number; count: number }> = {
       breakfast: { avg: 0, count: 0 },
       lunch: { avg: 0, count: 0 },
+      snacks: { avg: 0, count: 0 },
       dinner: { avg: 0, count: 0 },
     };
     for (const m of ['breakfast', 'lunch', 'dinner'] as MealType[]) {
@@ -86,7 +87,7 @@ export function TodayHeadcount({
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 {s.meals.map((m) => {
-                  const meta = MEALS.find((x) => x.id === m.meal_type)!;
+                  const meta = ALL_MEALS.find((x) => x.id === m.meal_type)!;
                   const expected = s.total_residents - m.not_eating;
                   const isSelected = meal === m.meal_type;
                   const rating = ratingsByMeal[m.meal_type] || { avg: 0, count: 0 };
@@ -186,7 +187,7 @@ export function TodayHeadcount({
               </div>
               {!hideBreakdown && (
                 <Card
-                  title={`Not eating — ${MEALS.find((x) => x.id === (sel?.meal_type || meal))?.label || 'Meal'} (${sel?.unavailable?.length ?? 0})`}
+                  title={`Not eating — ${ALL_MEALS.find((x) => x.id === (sel?.meal_type || meal))?.label || 'Meal'} (${sel?.unavailable?.length ?? 0})`}
                 >
                   {!sel || sel.unavailable.length === 0 ? (
                     <Empty title="Everyone is eating">Residents only respond when they will skip a meal.</Empty>

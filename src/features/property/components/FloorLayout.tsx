@@ -3,10 +3,11 @@
  * resident avatars, and Available/Occupied status badges matching the reference design.
  */
 import { useState, useMemo } from 'react';
+import { Pencil } from 'lucide-react';
 import { Button, Card, Empty, Avatar } from '../../../components/ui';
 import { cx } from '../../../lib/cx';
 import { inr } from '../../../lib/format';
-import type { LayoutFloor } from '../types';
+import type { LayoutFloor, LayoutRoom } from '../types';
 
 export function FloorLayout({
   floors,
@@ -15,6 +16,8 @@ export function FloorLayout({
   onFloor,
   onRoom,
   onAddRoom,
+  onEditFloor,
+  onEditRoom,
   onSelectResident,
 }: {
   floors: LayoutFloor[];
@@ -23,6 +26,8 @@ export function FloorLayout({
   onFloor: (index: number) => void;
   onRoom: (roomId: string | null) => void;
   onAddRoom: () => void;
+  onEditFloor?: (floor: LayoutFloor) => void;
+  onEditRoom?: (room: LayoutRoom) => void;
   onSelectResident?: (residentId: string) => void;
 }) {
   const [filter, setFilter] = useState<'all' | 'available' | 'occupied'>('all');
@@ -42,42 +47,57 @@ export function FloorLayout({
   const availableCount = floor?.rooms.filter((r) => r.beds.filter((b) => b.resident_id).length < r.beds.length).length ?? 0;
   const occupiedCount = totalRooms - availableCount;
 
-  const floorTabs =
-    floors.length > 1 ? (
-      <div role="tablist" className="flex gap-1.5 bg-[#F5F0E8] border border-[#DED6CB] rounded-xl p-1 overflow-x-auto">
-        {floors.map((f, i) => {
-          const rawName = f.floor_name?.trim();
-          const label = rawName
-            ? rawName.charAt(0).toUpperCase() + rawName.slice(1)
-            : typeof f.floor_number === 'number'
-              ? f.floor_number === 0
-                ? 'Ground Floor'
-                : `Floor ${f.floor_number}`
-              : `Floor ${i + 1}`;
-          const active = i === floorIdx;
-          return (
-            <button
-              key={f.floor_id}
-              role="tab"
-              aria-selected={active}
-              onClick={() => onFloor(i)}
-              style={{
-                color: active ? '#FFFFFF' : '#30271F',
-                backgroundColor: active ? '#343B2B' : 'transparent',
-              }}
-              className={cx(
-                'px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer',
-                active
-                  ? 'bg-[#343B2B] text-white shadow-xs !text-white'
-                  : 'text-[#30271F] hover:bg-[#ECE5DA]',
-              )}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
-    ) : null;
+  const floorTabs = (
+    <div className="flex flex-wrap items-center gap-2">
+      {floors.length > 1 && (
+        <div role="tablist" className="flex gap-1.5 bg-[#F5F0E8] border border-[#DED6CB] rounded-xl p-1 overflow-x-auto">
+          {floors.map((f, i) => {
+            const rawName = f.floor_name?.trim();
+            const label = rawName
+              ? rawName.charAt(0).toUpperCase() + rawName.slice(1)
+              : typeof f.floor_number === 'number'
+                ? f.floor_number === 0
+                  ? 'Ground Floor'
+                  : `Floor ${f.floor_number}`
+                : `Floor ${i + 1}`;
+            const active = i === floorIdx;
+            return (
+              <button
+                key={f.floor_id}
+                role="tab"
+                aria-selected={active}
+                onClick={() => onFloor(i)}
+                style={{
+                  color: active ? '#FFFFFF' : '#30271F',
+                  backgroundColor: active ? '#343B2B' : 'transparent',
+                }}
+                className={cx(
+                  'px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer',
+                  active
+                    ? 'bg-[#343B2B] text-white shadow-xs !text-white'
+                    : 'text-[#30271F] hover:bg-[#ECE5DA]',
+                )}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {floor && onEditFloor && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => onEditFloor(floor)}
+          title="Edit selected floor name or number"
+        >
+          <Pencil className="size-3.5" />
+          Edit Floor
+        </Button>
+      )}
+    </div>
+  );
 
   return (
     <Card title="Interactive Floor & Room Layout" action={floorTabs}>
@@ -142,19 +162,27 @@ export function FloorLayout({
             const occupants = r.beds.filter((b) => b.resident_name);
 
             return (
-              <button
+              <div
                 key={r.room_id}
+                role="button"
+                tabIndex={0}
                 onClick={() => onRoom(selected ? null : r.room_id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onRoom(selected ? null : r.room_id);
+                  }
+                }}
                 aria-pressed={selected}
                 className={cx(
-                  'text-left rounded-2xl border p-4 transition-all cursor-pointer relative group',
+                  'text-left rounded-2xl border p-4 transition-all cursor-pointer relative group focus:outline-none focus:ring-2 focus:ring-[#343B2B]/40',
                   selected
                     ? 'border-[#343B2B] bg-[#EBF0E6]/50 ring-2 ring-[#CAD7BF] shadow-xs'
                     : 'border-[#DED6CB] bg-[#FFFEFC] hover:border-[#CAD7BF] hover:shadow-xs',
                 )}
               >
-                {/* Header: Room Number + Status Badge */}
-                <div className="flex justify-between items-start">
+                {/* Header: Room Number + Status Badge + Edit */}
+                <div className="flex justify-between items-start gap-2">
                   <div>
                     <span className="font-bold text-[15px] text-[#30271F] group-hover:text-[#343B2B]">
                       Room {r.room_number}
@@ -164,17 +192,33 @@ export function FloorLayout({
                     </span>
                   </div>
 
-                  {/* Status Badge */}
-                  <span
-                    className={cx(
-                      'px-2 py-0.5 rounded-full text-[11px] font-bold border',
-                      isFull
-                        ? 'bg-[#FDF1EC] text-[#B9674B] border-[#B9674B]/20'
-                        : 'bg-[#EBF0E6] text-[#242D1F] border-[#CAD7BF]',
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {onEditRoom && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onEditRoom(r);
+                        }}
+                        aria-label={`Edit room ${r.room_number}`}
+                        title={`Edit room ${r.room_number}`}
+                        className="p-1.5 rounded-lg text-[#77736B] hover:text-[#30271F] hover:bg-[#F5F0E8] transition-colors cursor-pointer"
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
                     )}
-                  >
-                    {isFull ? 'Occupied' : 'Available'}
-                  </span>
+                    {/* Status Badge */}
+                    <span
+                      className={cx(
+                        'px-2 py-0.5 rounded-full text-[11px] font-bold border',
+                        isFull
+                          ? 'bg-[#FDF1EC] text-[#B9674B] border-[#B9674B]/20'
+                          : 'bg-[#EBF0E6] text-[#242D1F] border-[#CAD7BF]',
+                      )}
+                    >
+                      {isFull ? 'Occupied' : 'Available'}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Bed Progress Segments */}
@@ -227,7 +271,7 @@ export function FloorLayout({
                     {occ} / {r.beds.length} beds
                   </span>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>

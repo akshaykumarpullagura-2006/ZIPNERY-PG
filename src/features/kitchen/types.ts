@@ -1,6 +1,18 @@
 /** Row shapes for meals (menus, headcounts, reviews) and kitchen inventory. */
 
-export type MealType = 'breakfast' | 'lunch' | 'dinner';
+export type MealType = 'breakfast' | 'lunch' | 'snacks' | 'dinner';
+
+export interface MealTimings {
+  breakfast_start: string;
+  breakfast_end: string;
+  lunch_start: string;
+  lunch_end: string;
+  snacks_enabled: boolean;
+  snacks_start: string;
+  snacks_end: string;
+  dinner_start: string;
+  dinner_end: string;
+}
 
 export interface Menu {
   id: string;

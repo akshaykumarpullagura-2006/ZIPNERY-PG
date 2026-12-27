@@ -14,7 +14,7 @@ import { Async, Badge, Empty } from '../../../components/ui';
 import { BuildingPicker } from '../../../components/BuildingPicker';
 import { SectionPromoBanner } from '../../../components/SectionPromoBanner';
 import { getMealCounts, listMealReviews, listMenus } from '../api';
-import { MEALS } from '../meals';
+import { ALL_MEALS } from '../meals';
 import type { MealCount, MealType, Menu } from '../types';
 import { useStock } from '../useStock';
 import { ItemAvatar } from './ui/ItemAvatar';
@@ -58,6 +58,7 @@ export function KitchenHome({ name }: { name: string }) {
     const map: Record<MealType, { avg: number; count: number }> = {
       breakfast: { avg: 0, count: 0 },
       lunch: { avg: 0, count: 0 },
+      snacks: { avg: 0, count: 0 },
       dinner: { avg: 0, count: 0 },
     };
     for (const m of ['breakfast', 'lunch', 'dinner'] as MealType[]) {
@@ -188,7 +189,7 @@ export function KitchenHome({ name }: { name: string }) {
                 </div>
                 <ul className="space-y-3">
                   {s.meals.map((m) => {
-                    const meta = MEALS.find((x) => x.id === m.meal_type)!;
+                    const meta = ALL_MEALS.find((x) => x.id === m.meal_type)!;
                     const menu = (menus.data ?? []).find((x) => x.meal_type === m.meal_type);
                     const recorded = !!m.report;
                     const canRecord = !recorded && date <= isoDate();

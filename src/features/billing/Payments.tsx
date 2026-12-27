@@ -3,7 +3,7 @@
  * record payment / add charge / generate monthly rent / reverse (owner) / view receipt.
  */
 import { useMemo, useState } from 'react';
-import { AlertCircle, CalendarPlus, Download, Plus, Receipt as ReceiptIcon, Search, Wallet } from 'lucide-react';
+import { AlertCircle, CalendarPlus, Download, Plus, QrCode, Receipt as ReceiptIcon, Search, Wallet } from 'lucide-react';
 import { useAsync } from '../../lib/hooks';
 import { downloadCsv, inr, isoDate } from '../../lib/format';
 import { useAuth } from '../access/useAuth';
@@ -11,7 +11,8 @@ import { useBuilding } from '../access/useBuilding';
 import { Async, Button, Card, Empty, Input, StatCard, Tabs, Toast } from '../../components/ui';
 import { BuildingPicker } from '../../components/BuildingPicker';
 import { SectionPromoBanner } from '../../components/SectionPromoBanner';
-import { listOpenCharges, listPayments } from './api';
+import { getTenantPaymentQr, listOpenCharges, listPayments } from './api';
+import { PaymentQrDrawer } from './PaymentApprovals';
 import { groupDuesByResident, type ResidentDues } from './dues';
 import { receiptNo } from './receipt';
 import type { OpenCharge, Payment } from './types';
@@ -26,8 +27,10 @@ import { RecordPaymentDrawer, type RecordPaymentResidentTarget } from './compone
 import { ReverseDialog } from './components/ReverseDialog';
 
 export default function Payments() {
-  const { staff } = useAuth();
+  const { staff, access } = useAuth();
   const { buildingId, building } = useBuilding();
+  const tenantId = staff?.tenant_id || access?.owned_tenant?.tenant_id || access?.memberships?.[0]?.tenant_id || '';
+  const [qrOpen, setQrOpen] = useState(false);
   const [tab, setTab] = useState<'dues' | 'history'>('dues');
   const [search, setSearch] = useState('');
   const [statDetail, setStatDetail] = useState<StatDetailType | null>(null);
@@ -45,6 +48,7 @@ export default function Payments() {
 
   const dues = useAsync(() => (!buildingId ? Promise.resolve([] as OpenCharge[]) : listOpenCharges(buildingId)), [buildingId]);
   const history = useAsync(() => (!buildingId ? Promise.resolve([] as Payment[]) : listPayments(buildingId)), [buildingId]);
+  const qrState = useAsync(() => (tenantId ? getTenantPaymentQr(tenantId) : Promise.resolve(null)), [tenantId]);
   const reload = () => {
     dues.reload();
     history.reload();
@@ -112,13 +116,22 @@ export default function Payments() {
           icon: CalendarPlus,
         }}
         extraActions={
-          <button
-            onClick={() => setCharge(true)}
-            className="inline-flex items-center gap-2 px-5 py-2.5 sm:py-3 rounded-2xl bg-[#FFFEFC] hover:bg-[#ECE5DA] text-[#30271F] text-xs sm:text-[13.5px] font-semibold border border-[#DED6CB] transition-all cursor-pointer shadow-2xs active:scale-[0.98]"
-          >
-            <Plus className="size-4 text-[#343B2B]" />
-            <span>Add Charge</span>
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => setCharge(true)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 sm:py-3 rounded-2xl bg-[#FFFEFC] hover:bg-[#ECE5DA] text-[#30271F] text-xs sm:text-[13.5px] font-semibold border border-[#DED6CB] transition-all cursor-pointer shadow-2xs active:scale-[0.98]"
+            >
+              <Plus className="size-4 text-[#343B2B]" />
+              <span>Add Charge</span>
+            </button>
+            <button
+              onClick={() => setQrOpen(true)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 sm:py-3 rounded-2xl bg-[#FFFEFC] hover:bg-[#ECE5DA] text-[#30271F] text-xs sm:text-[13.5px] font-semibold border border-[#DED6CB] transition-all cursor-pointer shadow-2xs active:scale-[0.98]"
+            >
+              <QrCode className="size-4 text-[#343B2B]" />
+              <span>{qrState.data?.payment_qr_url ? 'Update QR Scanner' : 'Upload QR Scanner'}</span>
+            </button>
+          </div>
         }
       />
       <div className="bg-[#FFFEFC] border border-[#ECE5DA] rounded-xl p-4 sm:p-5 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_1px_3px_rgba(48,39,31,0.03)]">
@@ -378,6 +391,19 @@ export default function Payments() {
           buildingName={building?.name}
           onClose={() => setRemindTarget(null)}
           onSent={(m) => setToast(m)}
+        />
+      )}
+      {qrOpen && tenantId && (
+        <PaymentQrDrawer
+          tenantId={tenantId}
+          initialQr={qrState.data?.payment_qr_url ?? null}
+          initialUpi={qrState.data?.payment_upi_id ?? null}
+          onSaved={() => {
+            setQrOpen(false);
+            setToast('PG Payment QR Scanner updated for residents.');
+            void qrState.reload();
+          }}
+          onClose={() => setQrOpen(false)}
         />
       )}
       <Toast message={toast} onDone={() => setToast(null)} />

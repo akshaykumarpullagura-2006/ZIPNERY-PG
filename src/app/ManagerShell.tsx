@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  LayoutDashboard, BedDouble, Users, Wallet, Receipt, MessageSquareWarning, UtensilsCrossed,
+  LayoutDashboard, BedDouble, BadgeCheck, Users, Wallet, Receipt, MessageSquareWarning, UtensilsCrossed,
   Package, UserCog, Megaphone, FileBarChart, LogOut, Menu, X, ChefHat, Home, Briefcase,
   Headphones, ChevronRight, UserPlus, MoreHorizontal, KeyRound
 } from 'lucide-react';
@@ -15,6 +15,7 @@ import { useAuth } from '../features/access/useAuth';
 import { useBuilding } from '../features/access/useBuilding';
 import { toSlug } from '../features/access/api';
 import { NotificationBell } from '../features/communication/components/NotificationBell';
+import { useSectionNotificationCounts, type AdminSectionKey } from '../features/communication/notificationCounts';
 import { Avatar } from '../components/ui';
 import { PgLogo } from '../components/PgLogo';
 import { cx } from '../lib/cx';
@@ -53,6 +54,8 @@ export function ManagerShell() {
       let subPath = '';
       if (location.pathname.startsWith('/manager')) {
         subPath = location.pathname.slice('/manager'.length);
+      } else if (location.pathname.startsWith('/admin')) {
+        subPath = location.pathname.slice('/admin'.length);
       } else if (paramSlug && location.pathname.startsWith(`/${paramSlug}/manager`)) {
         subPath = location.pathname.slice(`/${paramSlug}/manager`.length);
       } else if (paramSlug && paramPgSlug && location.pathname.startsWith(`/${paramSlug}/${paramPgSlug}/manager`)) {
@@ -62,19 +65,22 @@ export function ManagerShell() {
     }
   }, [buildingLoading, paramSlug, paramPgSlug, buildings, tSlug, bSlug, location.pathname, location.search, nav]);
 
-  const navItems = [
+  const sectionCounts = useSectionNotificationCounts();
+
+  const navItems: { to: string; label: string; icon: typeof LayoutDashboard; end?: boolean; section?: AdminSectionKey }[] = [
     { to: base, label: 'Dashboard', icon: LayoutDashboard, end: true },
-    { to: `${base}/buildings`, label: 'Rooms', icon: BedDouble },
+    { to: `${base}/buildings`, label: 'Rooms', icon: BedDouble, section: 'rooms' },
     { to: `${base}/residents`, label: 'Residents', icon: Users, end: true },
-    { to: `${base}/residents/new`, label: 'Admissions', icon: UserPlus },
+    { to: `${base}/residents/new`, label: 'Admissions', icon: UserPlus, section: 'admissions' },
     { to: `${base}/resident-portal-server`, label: 'Resident Portal Server', icon: KeyRound },
-    { to: `${base}/payments`, label: 'Payments', icon: Wallet },
+    { to: `${base}/payments`, label: 'Payments', icon: Wallet, section: 'payments' },
+    { to: `${base}/payment-approvals`, label: 'Payment Approvals', icon: BadgeCheck, section: 'paymentApprovals' },
     { to: `${base}/expenses`, label: 'Expenses', icon: Receipt },
-    { to: `${base}/food`, label: 'Food & Mess', icon: UtensilsCrossed },
+    { to: `${base}/food`, label: 'Food & Mess', icon: UtensilsCrossed, section: 'food' },
     { to: `${base}/inventory`, label: 'Inventory', icon: Package },
     { to: `${base}/staff`, label: 'Staff & Attendance', icon: UserCog },
-    { to: `${base}/complaints`, label: 'Complaints', icon: MessageSquareWarning },
-    { to: `${base}/communication`, label: 'Notices', icon: Megaphone },
+    { to: `${base}/complaints`, label: 'Complaints', icon: MessageSquareWarning, section: 'complaints' },
+    { to: `${base}/communication`, label: 'Notices', icon: Megaphone, section: 'communication' },
     { to: `${base}/reports`, label: 'Reports', icon: FileBarChart },
   ];
 
@@ -109,26 +115,36 @@ export function ManagerShell() {
 
       {/* Navigation Links */}
       <ul className="flex-1 overflow-y-auto py-3 px-3.5 space-y-1 owner-scrollbar">
-        {navItems.map((n) => (
-          <li key={n.to}>
-            <NavLink
-              to={n.to}
-              end={n.end}
-              onClick={() => setOpen(false)}
-              className={({ isActive }) =>
-                cx(
-                  'flex items-center gap-3 rounded-xl px-3 py-2 text-[13.5px] transition-all duration-150',
-                  isActive
-                    ? 'bg-[#343B2B] text-white font-medium shadow-sm active'
-                    : 'text-[#30271F] hover:bg-[#ECE5DA] hover:text-[#30271F]',
-                )
-              }
-            >
-              <n.icon className="size-[18px] shrink-0" aria-hidden />
-              <span>{n.label}</span>
-            </NavLink>
-          </li>
-        ))}
+        {navItems.map((n) => {
+          const count = n.section ? sectionCounts[n.section] : 0;
+          return (
+            <li key={n.to}>
+              <NavLink
+                to={n.to}
+                end={n.end}
+                onClick={() => setOpen(false)}
+                className={({ isActive }) =>
+                  cx(
+                    'flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-[13.5px] transition-all duration-150',
+                    isActive
+                      ? 'bg-[#343B2B] text-white font-medium shadow-sm active'
+                      : 'text-[#30271F] hover:bg-[#ECE5DA] hover:text-[#30271F]',
+                  )
+                }
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <n.icon className="size-[18px] shrink-0" aria-hidden />
+                  <span className="truncate">{n.label}</span>
+                </span>
+                {count > 0 && (
+                  <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-bad text-white text-[11px] font-bold grid place-items-center tabular-nums shrink-0">
+                    {count > 99 ? '99+' : count}
+                  </span>
+                )}
+              </NavLink>
+            </li>
+          );
+        })}
       </ul>
 
       {/* Portal Cross-Links */}

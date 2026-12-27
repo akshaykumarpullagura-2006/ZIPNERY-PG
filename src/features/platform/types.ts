@@ -27,6 +27,7 @@ export interface BuildingRequestRow {
 
 export interface TenantSubscription {
   id: string;
+  plan_id?: string;
   status: string;
   trial_end: string | null;
   resident_limit: number;

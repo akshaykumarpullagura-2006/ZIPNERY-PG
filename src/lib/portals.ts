@@ -90,7 +90,7 @@ export function getResidentPortalUrl(customDomainOverride?: string | null): stri
 export const portalUrl = (id: PortalId): string => {
   const p = PORTALS.find((x) => x.id === id);
   if (!p) return '/';
-  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+  if (CURRENT_PORTAL && typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
     return `http://localhost:${p.port}${p.path}`;
   }
   const base = getPortalBaseUrl();

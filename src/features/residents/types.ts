@@ -89,6 +89,7 @@ export interface AdmissionRow {
   monthly_rent: number;
   security_deposit: number;
   setup_fee: number;
+  months_paying?: number;
   mess_included: boolean;
   source: string | null;
   review_notes: string | null;
@@ -136,6 +137,7 @@ export interface ResidentForm {
 export interface TermsForm {
   admission_date: string;
   monthly_rent: string;
+  months_paying?: string;
   security_deposit: string;
   setup_fee: string;
   discount?: string;

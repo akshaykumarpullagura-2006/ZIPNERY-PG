@@ -2,7 +2,7 @@
  * Holds the Supabase session and the user's access (memberships) for the whole app.
  * Roles are always read from the database (`my_access`), never from client storage.
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabase';
 import { claimPendingAccess, determinePortalPath, getMyAccess, toSlug } from './api';
@@ -18,6 +18,8 @@ function withTimeout<T>(promise: PromiseLike<T>, ms: number, fallback: T): Promi
   ]);
 }
 
+const ACCESS_TIMEOUT = Symbol('access_timeout');
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [access, setAccess] = useState<Access | null>(null);
@@ -25,6 +27,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [homePath, setHomePath] = useState<string>('/');
   const [isSuspended, setIsSuspended] = useState(false);
   const [loading, setLoading] = useState(true);
+  const currentUidRef = useRef<string | null>(null);
+  const sessionRef = useRef<Session | null>(null);
 
   const fetchProfile = useCallback(async (uid: string, meta?: any, email?: string) => {
     try {
@@ -62,7 +66,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.warn('claimPendingAccess non-fatal:', e);
     }
     try {
-      const acc = await withTimeout(getMyAccess(), 3000, null as unknown as Access);
+      const acc = await withTimeout<Access | typeof ACCESS_TIMEOUT>(
+        getMyAccess(),
+        10000,
+        ACCESS_TIMEOUT,
+      );
+      if (acc === ACCESS_TIMEOUT) {
+        // Keep existing access/homePath on transient slow network instead of logging out.
+        return;
+      }
       setAccess(acc);
 
       if (!acc) {
@@ -235,18 +247,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // 2. Read saved session from this port's localStorage
+      // 2. Read saved session from this port's localStorage (allow ample time for expired-token refresh)
       try {
         const sessionRes = await withTimeout(
           supabase.auth.getSession(),
-          3000,
+          12000,
           { data: { session: null }, error: null } as any
         );
         if (!active) return;
+        sessionRef.current = sessionRes.data.session;
         setSession(sessionRes.data.session);
+        currentUidRef.current = sessionRes.data.session?.user?.id ?? null;
         if (sessionRes.data.session) {
           fetchProfile(sessionRes.data.session.user.id, sessionRes.data.session.user.user_metadata, sessionRes.data.session.user.email);
-          await withTimeout(refreshAccess(), 3500, undefined);
+          await withTimeout(refreshAccess(), 10000, undefined);
         } else {
           setHomePath('/');
         }
@@ -260,14 +274,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     initializeSession();
 
-    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
-      setSession(s);
-      if (event === 'SIGNED_IN' && s) {
-        setLoading(true);
-        fetchProfile(s.user.id, s.user.user_metadata, s.user.email);
-        withTimeout(refreshAccess(), 3500, undefined).finally(() => setLoading(false));
+    const ensureFreshSession = async () => {
+      const cur = sessionRef.current;
+      if (!cur?.expires_at) return;
+      const secsLeft = cur.expires_at - Math.floor(Date.now() / 1000);
+      if (secsLeft < 300) {
+        try {
+          const { data } = await supabase.auth.refreshSession();
+          if (data?.session && active) {
+            sessionRef.current = data.session;
+            setSession(data.session);
+          }
+        } catch (err) {
+          console.warn('[Auth] Proactive refresh failed (keeping session):', err);
+        }
       }
-      if (event === 'SIGNED_OUT') {
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        supabase.auth.startAutoRefresh();
+        void ensureFreshSession();
+      } else {
+        supabase.auth.stopAutoRefresh();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    const keepAliveTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void ensureFreshSession();
+      }
+    }, 4 * 60 * 1000);
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
+      if (s) {
+        sessionRef.current = s;
+        setSession(s);
+      }
+      if (event === 'SIGNED_IN' && s) {
+        const isSameUser = currentUidRef.current === s.user.id;
+        currentUidRef.current = s.user.id;
+        if (!isSameUser) {
+          setLoading(true);
+          fetchProfile(s.user.id, s.user.user_metadata, s.user.email);
+          withTimeout(refreshAccess(), 10000, undefined).finally(() => setLoading(false));
+        }
+      } else if (event === 'TOKEN_REFRESHED' && s) {
+        currentUidRef.current = s.user.id;
+      } else if (event === 'SIGNED_OUT') {
+        console.warn('[Auth] Session ended (SIGNED_OUT)');
+        sessionRef.current = null;
+        currentUidRef.current = null;
+        setSession(null);
         setAccess(null);
         setProfile(null);
         setHomePath('/');
@@ -276,6 +334,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       active = false;
+      window.clearInterval(keepAliveTimer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       sub.subscription.unsubscribe();
     };
   }, [refreshAccess, fetchProfile]);

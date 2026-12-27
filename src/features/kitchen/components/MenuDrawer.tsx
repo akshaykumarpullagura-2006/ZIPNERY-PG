@@ -7,22 +7,24 @@ import { useMutation } from '../../../lib/hooks';
 import { addDays, fmtDate, isoDate } from '../../../lib/format';
 import { Button, Drawer, ErrorBanner, Field, Input, Textarea } from '../../../components/ui';
 import { upsertMealMenu } from '../api';
-import { MEALS } from '../meals';
+import { ALL_MEALS } from '../meals';
 import type { MealType, Menu } from '../types';
 
-export function MenuDrawer({ buildingId, date, meal, menu, onClose, onSaved }: {
+export function MenuDrawer({ buildingId, date, meal, menu, defaultStart, defaultEnd, onClose, onSaved }: {
   buildingId: string;
   date: string;
   meal: MealType;
   /** Existing menu, if any. */
   menu?: Menu;
+  defaultStart?: string;
+  defaultEnd?: string;
   onClose: () => void;
   onSaved: (m: string) => void;
 }) {
-  const meta = MEALS.find((m) => m.id === meal)!;
+  const meta = ALL_MEALS.find((m) => m.id === meal)!;
   const [items, setItems] = useState(menu?.items ?? '');
-  const [s, setS] = useState(menu?.serving_start?.slice(0, 5) ?? meta.start);
-  const [e, setE] = useState(menu?.serving_end?.slice(0, 5) ?? meta.end);
+  const [s, setS] = useState(menu?.serving_start?.slice(0, 5) ?? defaultStart ?? meta.start);
+  const [e, setE] = useState(menu?.serving_end?.slice(0, 5) ?? defaultEnd ?? meta.end);
   const [reason, setReason] = useState('');
   const lastMinute = !!menu && date <= addDays(isoDate(), 1);
   const itemsChanged = items !== menu?.items;

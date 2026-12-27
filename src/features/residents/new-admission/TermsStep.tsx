@@ -4,6 +4,7 @@ import { Field, Input, Select } from '../../../components/ui';
 import { cx } from '../../../lib/cx';
 import { inr } from '../../../lib/format';
 import type { TermsForm } from '../types';
+import { computeAdmissionDues } from './dues';
 
 export function TermsStep({ terms, setTerms, errs }: {
   terms: TermsForm;
@@ -12,9 +13,8 @@ export function TermsStep({ terms, setTerms, errs }: {
 }) {
   const setT = (k: keyof TermsForm) => (e: { target: { value: string } }) => setTerms({ ...terms, [k]: e.target.value });
 
-  const stdDues = Number(terms.monthly_rent || 0) + Number(terms.security_deposit || 0) + Number(terms.setup_fee || 0);
-  const disc = Math.max(0, Number(terms.discount || 0));
-  const netPayable = Math.max(0, stdDues - disc);
+  const dues = computeAdmissionDues(terms);
+  const { months, monthlyRent, rentTotal, securityDeposit, setupFee, grossTotal: stdDues, discount: disc, netPayable } = dues;
 
   return (
     <div className="grid sm:grid-cols-2 gap-4">
@@ -24,7 +24,24 @@ export function TermsStep({ terms, setTerms, errs }: {
       <Field label="Monthly rent (₹)" required error={errs.monthly_rent}>
         {(id) => <Input id={id} type="number" min={0} value={terms.monthly_rent} onChange={setT('monthly_rent')} />}
       </Field>
-      <Field label="Security deposit (₹)" hint="Refundable at checkout">
+      <Field
+        label="Months paying"
+        required
+        error={errs.months_paying}
+        hint="Multiplies monthly rent only (deposit & setup fee are one-time)"
+      >
+        {(id) => (
+          <Input
+            id={id}
+            type="number"
+            min={1}
+            max={24}
+            value={terms.months_paying ?? '1'}
+            onChange={setT('months_paying')}
+          />
+        )}
+      </Field>
+      <Field label="Security deposit (₹)" hint="Refundable at checkout (not multiplied by months)">
         {(id) => <Input id={id} type="number" min={0} value={terms.security_deposit} onChange={setT('security_deposit')} />}
       </Field>
       <Field label="One-time setup fee (₹)">
@@ -58,20 +75,29 @@ export function TermsStep({ terms, setTerms, errs }: {
       <div className="sm:col-span-2 rounded-xl border border-line bg-subtle/50 p-4 space-y-3">
         <div className="flex items-center justify-between">
           <span className="font-semibold text-xs text-ink uppercase tracking-wider">Joining Dues & Concession</span>
-          <span className="text-xs text-muted">Standard admission charges</span>
+          <span className="text-xs text-muted">
+            {months > 1 ? `${months} months rent + one-time charges` : 'Standard admission charges'}
+          </span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
           <div className="bg-white rounded-lg p-2.5 border border-line shadow-2xs">
-            <span className="text-muted block text-[11px]">1st Month Rent</span>
-            <span className="font-bold tabular text-ink">{inr(Number(terms.monthly_rent || 0))}</span>
+            <span className="text-muted block text-[11px]">
+              {months === 1 ? '1st Month Rent' : `Rent (${months} Months)`}
+            </span>
+            <span className="font-bold tabular text-ink">{inr(rentTotal)}</span>
+            {months > 1 && (
+              <span className="text-[10px] text-muted block tabular">
+                {inr(monthlyRent)} × {months}
+              </span>
+            )}
           </div>
           <div className="bg-white rounded-lg p-2.5 border border-line shadow-2xs">
             <span className="text-muted block text-[11px]">Security Deposit</span>
-            <span className="font-bold tabular text-ink">{inr(Number(terms.security_deposit || 0))}</span>
+            <span className="font-bold tabular text-ink">{inr(securityDeposit)}</span>
           </div>
           <div className="bg-white rounded-lg p-2.5 border border-line shadow-2xs">
             <span className="text-muted block text-[11px]">Setup Fee</span>
-            <span className="font-bold tabular text-ink">{inr(Number(terms.setup_fee || 0))}</span>
+            <span className="font-bold tabular text-ink">{inr(setupFee)}</span>
           </div>
           <div className="bg-white rounded-lg p-2.5 border border-line shadow-2xs">
             <span className="text-muted block text-[11px]">Gross Total</span>

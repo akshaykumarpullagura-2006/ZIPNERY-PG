@@ -55,3 +55,25 @@ export interface RecordPaymentResult {
   receipt_number: string;
   unallocated: number;
 }
+
+/** Resident-submitted payment proof awaiting or after admin approval. */
+export interface PaymentSubmissionRow {
+  id: string;
+  tenant_id: string;
+  building_id: string;
+  resident_id: string;
+  amount: number;
+  payment_method: string;
+  transaction_reference: string | null;
+  paid_at: string;
+  notes: string | null;
+  screenshot_path: string | null;
+  extracted_details: { amount?: string | null; reference?: string | null; paidAt?: string | null; detected?: boolean } | null;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewed_at: string | null;
+  review_note: string | null;
+  payment_transaction_id: string | null;
+  created_at: string;
+  residents: { full_name: string; phone: string; resident_code: string | null } | null;
+  buildings: { name: string } | null;
+}

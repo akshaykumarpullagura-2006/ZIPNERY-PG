@@ -38,7 +38,7 @@ export function listTenants(): Promise<TenantAccount[]> {
       .from('tenants')
       .select(
         'id,tenant_code,business_name,email,phone,city,status,approved_at,created_at,' +
-          'subscriptions(id,status,trial_end,resident_limit,manager_limit,chef_limit,price_override,subscription_plans(name,monthly_price))',
+          'subscriptions(id,plan_id,status,trial_end,resident_limit,manager_limit,chef_limit,price_override,subscription_plans(name,monthly_price))',
       )
       .order('created_at', { ascending: false }),
   ) as unknown as Promise<TenantAccount[]>;
@@ -50,6 +50,7 @@ export function setTenantStatus(tenantId: string, status: string, reason: string
 }
 
 export interface SubscriptionUpdate {
+  planId?: string | null;
   status: string;
   trialEnd: string | null;
   residentLimit: number;
@@ -58,8 +59,11 @@ export interface SubscriptionUpdate {
   priceOverride: number | null;
 }
 
-export function updateSubscription(tenantId: string, s: SubscriptionUpdate) {
-  return rpc('platform_update_subscription', {
+export async function updateSubscription(tenantId: string, s: SubscriptionUpdate) {
+  const { error } = await (supabase.rpc as unknown as (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ error: { message?: string; code?: string } | null }>)('platform_update_subscription', {
     p_tenant: tenantId,
     p_status: s.status,
     p_trial_end: s.trialEnd,
@@ -67,7 +71,9 @@ export function updateSubscription(tenantId: string, s: SubscriptionUpdate) {
     p_manager_limit: s.managerLimit,
     p_chef_limit: s.chefLimit,
     p_price_override: s.priceOverride,
+    p_plan_id: s.planId ?? null,
   });
+  if (error) throw error;
 }
 
 export function listPlans(): Promise<Plan[]> {

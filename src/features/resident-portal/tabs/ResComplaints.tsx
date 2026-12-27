@@ -43,7 +43,7 @@ export function ResComplaints() {
           </button>
         }
       />
-      <Button className="w-full" onClick={() => setOpen(true)}>
+      <Button className="w-full lg:w-auto" onClick={() => setOpen(true)}>
         <Plus className="size-4" />
         Raise complaint
       </Button>

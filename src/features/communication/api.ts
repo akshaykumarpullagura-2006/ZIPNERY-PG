@@ -95,10 +95,56 @@ export function setMessagePinned(messageId: string, pinned: boolean) {
 /** The signed-in user's 20 latest notifications. */
 export function listNotifications(): Promise<AppNotification[]> {
   return q(
-    supabase.from('notifications').select('id,title,body,created_at,read_at').order('created_at', { ascending: false }).limit(20),
+    supabase.from('notifications').select('id,type,entity_type,title,body,created_at,read_at').order('created_at', { ascending: false }).limit(20),
   );
 }
 
 export function markNotificationsRead() {
   return rpc('mark_notifications_read');
+}
+
+/** Subscribes to new/updated rows on notifications and returns an unsubscribe cleanup function. */
+export function subscribeNotifications(onChange: () => void): () => void {
+  const ch = supabase
+    .channel('notifications-bell')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => onChange())
+    .subscribe();
+  return () => {
+    void supabase.removeChannel(ch);
+  };
+}
+
+/** Counts currently active/pending items for admin sidebar badges (RLS-scoped). */
+export async function getAdminActionCounts(): Promise<{
+  complaints: number;
+  communication: number;
+  admissions: number;
+  paymentApprovals: number;
+}> {
+  const [cRes, vRes, aRes, pRes] = await Promise.all([
+    supabase.from('complaints').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress']),
+    supabase.from('visitor_passes').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    supabase.from('admissions').select('id', { count: 'exact', head: true }).eq('status', 'pending_review'),
+    supabase.from('payment_submissions' as never).select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+  ]);
+  return {
+    complaints: cRes.count ?? 0,
+    communication: vRes.count ?? 0,
+    admissions: aRes.count ?? 0,
+    paymentApprovals: pRes.count ?? 0,
+  };
+}
+
+/** Subscribes to changes on actionable admin tables (complaints, visitor_passes, admissions, payment_submissions). */
+export function subscribeAdminActionCounts(onChange: () => void): () => void {
+  const ch = supabase
+    .channel('admin-action-counts')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'complaints' }, () => onChange())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'visitor_passes' }, () => onChange())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'admissions' }, () => onChange())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_submissions' }, () => onChange())
+    .subscribe();
+  return () => {
+    void supabase.removeChannel(ch);
+  };
 }

@@ -1827,6 +1827,12 @@ isOneToOne: false
 "room_update_capacity":
 { Args: { "p_capacity": number,"p_monthly_rent": number,"p_room": string }; Returns: undefined
                            },
+"update_floor":
+{ Args: { "p_floor": string,"p_floor_number": number,"p_name"?: string | null }; Returns: undefined
+                           },
+"update_room":
+{ Args: { "p_floor": string,"p_room": string,"p_room_number": string }; Returns: undefined
+                           },
 "send_chat_message":
 { Args: { "p_body": string,"p_channel": string }; Returns: string
                            },

@@ -19,13 +19,14 @@ alter table public.residents
 
 -- Update resident_directory view to include resident_code
 create or replace view public.resident_directory with (security_invoker = true) as
-select r.id, coalesce(r.resident_code, 'RES-' || lpad(abs(hashtext(r.id::text)) % 1000000, 6, '0')) as resident_code,
+select r.id,
        r.tenant_id, r.full_name, r.phone, r.email, r.status, r.user_id is not null as has_login, r.created_at,
        a.building_id, a.room_id, a.bed_id, a.admission_id, a.start_at,
        b.name as building_name, rm.room_number, rm.floor_id, bd.bed_label, rm.sharing_capacity,
        ad.monthly_rent, ad.admission_date,
        coalesce((select sum(cb.balance) from public.rent_charge_balances cb
-                 where cb.resident_id = r.id and cb.status not in ('waived','cancelled')), 0)::numeric(12,2) as outstanding
+                 where cb.resident_id = r.id and cb.status not in ('waived','cancelled')), 0)::numeric(12,2) as outstanding,
+       coalesce(r.resident_code, 'RES-' || lpad((abs(hashtext(r.id::text)) % 1000000)::text, 6, '0')) as resident_code
 from public.residents r
 left join public.resident_room_assignments a on a.resident_id = r.id and a.end_at is null
 left join public.buildings b on b.id = a.building_id
@@ -38,7 +39,7 @@ create or replace function public.my_resident_profile()
 returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
     'resident_id', r.id,
-    'resident_code', coalesce(r.resident_code, 'RES-' || lpad(abs(hashtext(r.id::text)) % 1000000, 6, '0')),
+    'resident_code', coalesce(r.resident_code, 'RES-' || lpad((abs(hashtext(r.id::text)) % 1000000)::text, 6, '0')),
     'tenant_id', r.tenant_id, 'full_name', r.full_name, 'phone', r.phone, 'email', r.email,
     'business_name', t.business_name, 'logo_url', t.logo_url, 'building_id', a.building_id, 'building_name', b.name, 'building_address', b.address,
     'pg_phone', t.phone, 'pg_email', t.email,

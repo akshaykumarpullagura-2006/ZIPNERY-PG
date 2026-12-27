@@ -27,6 +27,7 @@ import { ResPayments } from './tabs/ResPayments';
 import { ResProfile } from './tabs/ResProfile';
 import { BottomNav } from './ui/BottomNav';
 import { BrandHeader } from './ui/Headers';
+import { DesktopSidebar } from './ui/SideMenu';
 import { AccountSuspended } from '../../components/AccountSuspended';
 import { formatResidentCode } from '../../lib/residentCode';
 import './resident-portal.css';
@@ -81,7 +82,7 @@ export default function ResidentApp() {
         mess_included: true,
         share_birthday: false,
         has_birthday: false,
-        cutoffs: { breakfast: '09:00:00', lunch: '13:00:00', dinner: '20:30:00', allow_reviews: true },
+        cutoffs: { breakfast: '09:00:00', lunch: '13:00:00', snacks: '15:00:00', dinner: '20:30:00', allow_reviews: true },
       }
     : null;
 
@@ -89,10 +90,12 @@ export default function ResidentApp() {
 
   return (
     <div className="resident-portal resident-shell min-h-full">
-      <div className="resident-shell__content min-h-full px-4 relative">
-        {/* Staff View Switcher Banner */}
-        {staff && (
-          <div className="resident-staff-banner mt-3 mb-2 border rounded-xl p-3 text-[13px] space-y-2">
+      <div className="resident-shell__content min-h-full px-4 lg:px-0 relative lg:flex lg:items-start">
+        {effectiveProfile && <DesktopSidebar p={effectiveProfile} />}
+        <div className="flex-1 min-w-0 lg:px-8 lg:py-5">
+          {/* Staff View Switcher Banner */}
+          {staff && (
+            <div className="resident-staff-banner mt-3 lg:mt-0 mb-2 lg:mb-4 border rounded-xl p-3 text-[13px] space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-semibold">
                 {staff.role === 'owner' ? 'Owner' : 'Manager'} Portal View
@@ -142,7 +145,7 @@ export default function ResidentApp() {
         ) : (
           <main className="resident-main space-y-4">
             <Routes>
-              <Route index element={<ResHome p={effectiveProfile} />} />
+              <Route index element={<ResHome p={effectiveProfile} onProfileChanged={prof.reload} />} />
               <Route path="payments" element={<ResPayments p={effectiveProfile} />} />
               <Route path="meals" element={<ResMeals p={effectiveProfile} />} />
               <Route path="complaints" element={<ResComplaints />} />
@@ -158,11 +161,12 @@ export default function ResidentApp() {
           </main>
         )}
 
-        {/* Subtle White-Label Watermark */}
-        <div className="text-center pt-8 pb-24 select-none pointer-events-none">
-          <p className="text-[11px] font-medium tracking-wider uppercase text-[#77736B]/50">
-            Powered by ZIPNARY
-          </p>
+          {/* Subtle White-Label Watermark */}
+          <div className="text-center pt-8 pb-24 lg:pb-6 select-none pointer-events-none">
+            <p className="text-[11px] font-medium tracking-wider uppercase text-[#77736B]/50">
+              Powered by ZIPNARY
+            </p>
+          </div>
         </div>
 
         <BottomNav />

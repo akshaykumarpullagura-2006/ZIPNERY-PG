@@ -7,20 +7,23 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Clock, Eye } from 'lucide-react';
 import { ApiError, newKey } from '../../lib/api';
 import { useAsync, useMutation } from '../../lib/hooks';
-import { isoDate } from '../../lib/format';
+import { fmtDate, inr, isoDate } from '../../lib/format';
+import { useAuth } from '../access/useAuth';
 import { useBuilding } from '../access/useBuilding';
-import { Async, Button, Card } from '../../components/ui';
+import { Async, Avatar, Badge, Button, Card, Toast } from '../../components/ui';
 import { BuildingPicker } from '../../components/BuildingPicker';
 import { SectionPromoBanner } from '../../components/SectionPromoBanner';
+import { NOTIFICATIONS_UPDATED_EVENT } from '../communication/notificationCounts';
 import { uploadFile } from '../files/api';
 import { fileError } from '../files/rules';
 import { getBuildingLayout } from '../property/api';
 import type { LayoutFloor } from '../property/types';
-import { autoApproveAdmission, checkContactRegistered, createAdmission, getAdmissionResidentId } from './api';
-import type { PendingDoc, ResidentForm, TermsForm } from './types';
+import { autoApproveAdmission, checkContactRegistered, createAdmission, getAdmissionResidentId, listAdmissions } from './api';
+import type { AdmissionRow, PendingDoc, ResidentForm, TermsForm } from './types';
+import { AdmissionDrawer } from './components/AdmissionDrawer';
 import { EMAIL_RE, ID_LAST4_RE, PHONE_RE } from '../../lib/validation';
 import { WhatsAppShareModal } from '../../components/WhatsAppShareModal';
 import { buildWelcomeWhatsAppMessage } from '../../lib/whatsapp';
@@ -36,13 +39,22 @@ const STEPS = ['Room & bed', 'Resident details', 'KYC', 'Charges', 'Review & sub
 const MAX_DOCS = 10;
 
 export default function NewAdmission() {
+  const { staff, access } = useAuth();
   const { buildingId, building } = useBuilding();
+  const canApprove = staff?.role === 'owner' || Boolean(access?.owned_tenant);
   const nav = useNavigate();
   const [params] = useSearchParams();
   const layout = useAsync(
     () => (buildingId ? getBuildingLayout(buildingId) : Promise.resolve([] as LayoutFloor[])),
     [buildingId],
   );
+  const admissions = useAsync(() => listAdmissions(buildingId), [buildingId]);
+  const pendingRequests = useMemo(
+    () => (admissions.data ?? []).filter((a) => a.status === 'pending_review'),
+    [admissions.data],
+  );
+  const [reviewRow, setReviewRow] = useState<AdmissionRow | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const [step, setStep] = useState(0);
   const [bedId, setBedId] = useState(params.get('bed') ?? '');
   const [floorId, setFloorId] = useState('');
@@ -63,6 +75,7 @@ export default function NewAdmission() {
   const [terms, setTerms] = useState<TermsForm>({
     admission_date: isoDate(),
     monthly_rent: '',
+    months_paying: '1',
     security_deposit: '',
     setup_fee: '0',
     discount: '0',
@@ -176,6 +189,10 @@ export default function NewAdmission() {
     if (s === 3) {
       if (!terms.admission_date) e.admission_date = 'Required';
       if (terms.monthly_rent === '' || Number(terms.monthly_rent) < 0) e.monthly_rent = 'Enter the monthly rent';
+      const monthsVal = Number(terms.months_paying ?? '1');
+      if (!Number.isInteger(monthsVal) || monthsVal < 1 || monthsVal > 24) {
+        e.months_paying = 'Enter a whole number of months (1–24)';
+      }
       if (terms.payment_status === 'paid' && terms.payment_method === 'upi') {
         const utr = (terms.payment_reference || '').trim();
         if (!utr) {
@@ -243,6 +260,7 @@ export default function NewAdmission() {
           reminderDate: terms.reminder_date || null,
           reminderNote: terms.reminder_note?.trim() || null,
           discount: Number(terms.discount || 0),
+          months: Math.max(1, Math.floor(Number(terms.months_paying || 1))),
         });
       } catch (e) {
         console.warn('Auto-approval error:', e);
@@ -294,6 +312,46 @@ export default function NewAdmission() {
           icon: ArrowLeft,
         }}
       />
+
+      {pendingRequests.length > 0 && (
+        <Card
+          className="max-w-3xl mb-6 border-amber-200 bg-amber-50/40"
+          title={
+            <span className="inline-flex items-center gap-2">
+              <Clock className="size-4 text-amber-600" aria-hidden />
+              Pending Admission Requests ({pendingRequests.length})
+            </span>
+          }
+        >
+          <div className="divide-y divide-line">
+            {pendingRequests.map((req) => (
+              <div key={req.id} className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar name={req.residents.full_name} size={38} />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-[14px] font-semibold text-ink truncate">{req.residents.full_name}</p>
+                      <Badge status={req.status}>Pending approval</Badge>
+                    </div>
+                    <p className="text-[12.5px] text-muted mt-0.5 truncate">
+                      {req.residents.phone} · Room {req.rooms.room_number} · Bed {req.beds.bed_label}
+                      {req.buildings?.name ? ` · ${req.buildings.name}` : ''}
+                    </p>
+                    <p className="text-[12px] text-muted">
+                      Rent {inr(req.monthly_rent)}/mo · Requested {fmtDate(req.created_at)}
+                    </p>
+                  </div>
+                </div>
+                <Button size="sm" onClick={() => setReviewRow(req)} className="shrink-0">
+                  <Eye className="size-4" aria-hidden />
+                  Review & Approve
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       <StepIndicator steps={STEPS} current={step} />
 
       <Card className="max-w-3xl">
@@ -392,6 +450,19 @@ export default function NewAdmission() {
           }}
         />
       )}
+
+      <AdmissionDrawer
+        row={reviewRow}
+        canApprove={canApprove}
+        onClose={() => setReviewRow(null)}
+        onDone={(msg) => {
+          setToast(msg);
+          admissions.reload();
+          layout.reload();
+          window.dispatchEvent(new Event(NOTIFICATIONS_UPDATED_EVENT));
+        }}
+      />
+      <Toast message={toast} onDone={() => setToast(null)} />
     </>
   );
 }

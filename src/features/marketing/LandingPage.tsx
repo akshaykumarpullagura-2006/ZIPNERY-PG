@@ -16,7 +16,8 @@ import { useAuth } from '../access/useAuth';
 import { claimPendingAccess, determinePortalRoute, getMyAccess } from '../access/api';
 import { signInWithPassword, signUpWithPassword } from '../auth/api';
 import { BRAND } from '../../lib/brand';
-import { supabase } from '../../lib/supabase';
+import { CURRENT_PORTAL } from '../../lib/portals';
+import { getPortalStorageKey, supabase } from '../../lib/supabase';
 import '../owner/owner-portal.css';
 
 export default function LandingPage() {
@@ -90,11 +91,20 @@ export default function LandingPage() {
       const currentPort = typeof window !== 'undefined' && window.location.port ? Number(window.location.port) : null;
       const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
-      if (isLocalhost && currentPort && targetPort && currentPort !== targetPort) {
+      const currentKey = typeof window !== 'undefined' ? getPortalStorageKey(window.location.pathname) : '';
+      const targetKey = getPortalStorageKey(targetPath || '/');
+      const needsPortSwitch = CURRENT_PORTAL && isLocalhost && currentPort && targetPort && currentPort !== targetPort;
+      const needsStorageSwitch = currentKey !== targetKey;
+
+      if (needsPortSwitch || needsStorageSwitch) {
         const sessionRes = await supabase.auth.getSession();
         const s = sessionRes.data.session;
         const hash = s?.access_token ? `#access_token=${s.access_token}&refresh_token=${s.refresh_token}` : '';
-        window.location.href = `http://localhost:${targetPort}${targetPath}${hash}`;
+        if (needsPortSwitch) {
+          window.location.href = `http://localhost:${targetPort}${targetPath}${hash}`;
+        } else {
+          window.location.href = `${targetPath || '/'}${hash}`;
+        }
         return;
       }
 

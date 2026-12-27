@@ -102,7 +102,7 @@ export function listAdmissions(buildingId?: string | null): Promise<AdmissionRow
   let query = supabase
     .from('admissions')
     .select(
-      'id,status,admission_date,monthly_rent,security_deposit,setup_fee,mess_included,source,review_notes,created_at,approved_at,' +
+      'id,status,admission_date,monthly_rent,security_deposit,setup_fee,months_paying,mess_included,source,review_notes,created_at,approved_at,' +
         'residents(id,full_name,phone,email,user_id,occupation,id_number_last4,status),' +
         'rooms(room_number),beds(bed_label),floors(name),buildings(name)',
     );
@@ -134,6 +134,33 @@ export function reviewAdmission(admissionId: string, decision: 'approve' | 'reje
   return rpc('review_admission', { p_admission: admissionId, p_decision: decision, p_notes: notes });
 }
 
+/** Owner updates rent, deposit, setup fee, admission date, or mess option on a pending admission. */
+export async function updatePendingAdmissionTerms(
+  admissionId: string,
+  terms: {
+    admissionDate: string;
+    monthlyRent: number;
+    securityDeposit: number;
+    setupFee: number;
+    messIncluded: boolean;
+    monthsPaying: number;
+  },
+) {
+  const { error } = await (supabase.rpc as unknown as (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ error: { message?: string; code?: string } | null }>)('update_pending_admission_terms', {
+    p_admission: admissionId,
+    p_admission_date: terms.admissionDate,
+    p_monthly_rent: terms.monthlyRent,
+    p_security_deposit: terms.securityDeposit,
+    p_setup_fee: terms.setupFee,
+    p_mess_included: terms.messIncluded,
+    p_months_paying: terms.monthsPaying,
+  });
+  if (error) throw error;
+}
+
 export interface AdmissionPaymentOptions {
   status: 'paid' | 'not_paid';
   method?: 'upi' | 'cash';
@@ -141,6 +168,7 @@ export interface AdmissionPaymentOptions {
   reminderDate?: string | null;
   reminderNote?: string | null;
   discount?: number;
+  months?: number;
 }
 
 /** Update an existing charge's amount, description, or due date. */
@@ -185,30 +213,42 @@ export function waiveCharge(chargeId: string, reason: string) {
   return rpc('waive_charge', { p_charge: chargeId, p_reason: reason });
 }
 
-/** Transfer resident to a vacant bed. */
-export async function transferResidentBed(t: { residentId: string; newBedId: string; newRent?: number; notes?: string }): Promise<void> {
-  const res = await fetch('/api/resident/transfer-bed', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(t),
+/** Transfer resident to a vacant bed (atomic DB RPC with transfer & money history). */
+export async function transferResidentBed(t: { residentId: string; newBedId: string; newRent?: number; notes?: string; swapDate?: string }): Promise<void> {
+  const { error } = await (supabase.rpc as unknown as (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ error: { message?: string; code?: string } | null }>)('transfer_resident_bed', {
+    p_resident: t.residentId,
+    p_new_bed: t.newBedId,
+    p_new_rent: t.newRent ?? null,
+    p_notes: t.notes ?? null,
+    p_swap_date: t.swapDate ?? null,
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Failed to transfer resident');
-  }
+  if (error) throw error;
 }
 
-/** Swap beds between two active residents. */
-export async function swapResidentBeds(s: { residentIdA: string; residentIdB: string; notes?: string }): Promise<void> {
-  const res = await fetch('/api/resident/swap-beds', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(s),
+/** Swap beds between two active residents (atomic DB RPC with rent adjustment & transfer history). */
+export async function swapResidentBeds(s: {
+  residentIdA: string;
+  residentIdB: string;
+  notes?: string;
+  newRentA?: number;
+  newRentB?: number;
+  swapDate?: string;
+}): Promise<void> {
+  const { error } = await (supabase.rpc as unknown as (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ error: { message?: string; code?: string } | null }>)('swap_resident_beds', {
+    p_resident_a: s.residentIdA,
+    p_resident_b: s.residentIdB,
+    p_notes: s.notes ?? null,
+    p_new_rent_a: s.newRentA ?? null,
+    p_new_rent_b: s.newRentB ?? null,
+    p_swap_date: s.swapDate ?? null,
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Failed to swap resident beds');
-  }
+  if (error) throw error;
 }
 
 /** Update monthly rent for future billing cycles. */
@@ -346,12 +386,67 @@ export interface ResidentPortalAccount {
 }
 
 export async function listResidentPortalAccounts(buildingId?: string | null): Promise<ResidentPortalAccount[]> {
-  const url = buildingId && buildingId !== 'all'
-    ? `/api/auth/list-resident-portal-accounts?buildingId=${encodeURIComponent(buildingId)}`
-    : '/api/auth/list-resident-portal-accounts';
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('Failed to load resident portal accounts');
-  return res.json();
+  let dirQuery = supabase
+    .from('resident_directory')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (buildingId && buildingId !== 'all') dirQuery = dirQuery.eq('building_id', buildingId);
+
+  const [dirRaw, resRows, memRows] = await Promise.all([
+    q(dirQuery),
+    q<{ id: string; user_id: string | null }[]>(supabase.from('residents').select('id,user_id')),
+    q<{ tenant_id: string; user_id: string | null; status: string }[]>(
+      supabase.from('tenant_memberships').select('tenant_id,user_id,status').eq('role', 'resident'),
+    ),
+  ]);
+
+  const dirRows = dirRaw as unknown as {
+    id: string;
+    resident_code?: string | null;
+    tenant_id: string;
+    full_name: string;
+    phone: string;
+    email: string | null;
+    status: string;
+    has_login: boolean;
+    created_at: string;
+    building_id: string | null;
+    building_name: string | null;
+    room_number: string | null;
+    bed_label: string | null;
+  }[];
+
+  const userMap = new Map<string, string | null>();
+  for (const r of resRows) userMap.set(r.id, r.user_id);
+
+  const memMap = new Map<string, string>();
+  for (const m of memRows) {
+    if (m.user_id) memMap.set(`${m.tenant_id}:${m.user_id}`, m.status);
+  }
+
+  return dirRows.map((r) => {
+    const userId = userMap.get(r.id) ?? null;
+    const hasLogin = Boolean(userId || r.has_login);
+    const portalStatus = hasLogin
+      ? (userId ? memMap.get(`${r.tenant_id}:${userId}`) : null) || (r.status === 'blocked' ? 'suspended' : 'active')
+      : 'no_account';
+
+    return {
+      id: r.id,
+      resident_code: r.resident_code || undefined,
+      tenant_id: r.tenant_id,
+      user_id: userId,
+      full_name: r.full_name,
+      phone: r.phone,
+      email: r.email,
+      resident_status: r.status,
+      portal_status: portalStatus,
+      room_number: r.room_number ?? '—',
+      bed_label: r.bed_label ?? '—',
+      building_name: r.building_name ?? '—',
+      created_at: r.created_at,
+    };
+  });
 }
 
 export async function approveAdmissionWithPortal(params: {

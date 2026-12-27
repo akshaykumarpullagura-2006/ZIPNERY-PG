@@ -15,8 +15,9 @@ import { ResidentDrawer } from '../residents/components/ResidentDrawer';
 import { getResidentRow } from '../residents/api';
 import type { ResidentRow } from '../residents/types';
 import { getBuildingLayout } from './api';
-import type { LayoutBed, LayoutFloor } from './types';
+import type { LayoutBed, LayoutFloor, LayoutRoom } from './types';
 import { BuildingRequestDrawer } from './components/BuildingRequestDrawer';
+import { EditFloorDrawer } from './components/EditFloorDrawer';
 import { EditRoomDrawer } from './components/EditRoomDrawer';
 import { FloorDrawer } from './components/FloorDrawer';
 import { FloorLayout } from './components/FloorLayout';
@@ -34,7 +35,8 @@ export default function Buildings() {
   );
   const [floorIdx, setFloorIdx] = useState(0);
   const [roomId, setRoomId] = useState<string | null>(null);
-  const [drawer, setDrawer] = useState<null | 'floor' | 'room' | 'edit' | 'building'>(null);
+  const [editingRoom, setEditingRoom] = useState<LayoutRoom | null>(null);
+  const [drawer, setDrawer] = useState<null | 'floor' | 'edit-floor' | 'room' | 'edit' | 'building'>(null);
   const [checkout, setCheckout] = useState<LayoutBed | null>(null);
   const [transferBed, setTransferBed] = useState<LayoutBed | null>(null);
   const [selectedResident, setSelectedResident] = useState<ResidentRow | null>(null);
@@ -63,6 +65,7 @@ export default function Buildings() {
   const isOwner = authIsOwner || staff?.role === 'owner' || Boolean(access?.is_platform_admin) || Boolean(access?.owned_tenant);
   const saved = (msg: string) => {
     setDrawer(null);
+    setEditingRoom(null);
     setToast(msg);
     layout.reload();
   };
@@ -169,12 +172,20 @@ export default function Buildings() {
                 }}
                 onRoom={setRoomId}
                 onAddRoom={() => setDrawer('room')}
+                onEditFloor={() => setDrawer('edit-floor')}
+                onEditRoom={(r) => {
+                  setEditingRoom(r);
+                  setDrawer('edit');
+                }}
                 onSelectResident={openResident}
               />
               {room && (
                 <RoomBeds
                   room={room}
-                  onEdit={() => setDrawer('edit')}
+                  onEdit={() => {
+                    setEditingRoom(room);
+                    setDrawer('edit');
+                  }}
                   onClose={() => setRoomId(null)}
                   onCheckout={setCheckout}
                   onSelectResident={openResident}
@@ -196,6 +207,14 @@ export default function Buildings() {
         />
       )}
       {floor && (
+        <EditFloorDrawer
+          open={drawer === 'edit-floor'}
+          floor={floor}
+          onClose={() => setDrawer(null)}
+          onSaved={() => saved('Changes saved successfully')}
+        />
+      )}
+      {floor && (
         <RoomDrawer
           open={drawer === 'room'}
           onClose={() => setDrawer(null)}
@@ -204,7 +223,19 @@ export default function Buildings() {
           onSaved={() => saved('Room and beds created')}
         />
       )}
-      {room && <EditRoomDrawer open={drawer === 'edit'} room={room} onClose={() => setDrawer(null)} onSaved={() => saved('Room updated')} />}
+      {(editingRoom ?? room) && floor && (
+        <EditRoomDrawer
+          open={drawer === 'edit'}
+          room={(editingRoom ?? room)!}
+          floors={floors}
+          currentFloorId={floor.floor_id}
+          onClose={() => {
+            setDrawer(null);
+            setEditingRoom(null);
+          }}
+          onSaved={() => saved('Changes saved successfully')}
+        />
+      )}
       <BuildingRequestDrawer
         open={drawer === 'building'}
         onClose={() => setDrawer(null)}

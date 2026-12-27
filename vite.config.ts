@@ -57,6 +57,80 @@ function authApiPlugin() {
         };
 
         try {
+          if (req.method === 'POST' && req.url === '/api/payments/extract-screenshot') {
+            const { imageBase64, mimeType } = await readBody();
+            if (!imageBase64 || typeof imageBase64 !== 'string') {
+              return json({ error: 'imageBase64 is required' }, 400);
+            }
+            const geminiKey = viteEnv?.GEMINI_API_KEY;
+            if (!geminiKey) {
+              return json({ error: 'GEMINI_API_KEY is not configured' }, 501);
+            }
+
+            const prompt = [
+              'Extract payment details from this UPI / bank payment screenshot.',
+              'Return ONLY a JSON object with keys:',
+              '- "amount": positive number (e.g. 100 or 8000, without currency symbol), or null if not visible.',
+              '- "reference": string UTR / UPI Ref No / Transaction ID (prefer 12-digit UTR if present), or null.',
+              '- "paidAt": date in YYYY-MM-DD format, or null if not visible.',
+              '- "method": one of "upi", "bank_transfer", "card", "cash", "other".',
+            ].join('\n');
+
+            const gRes = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  contents: [
+                    {
+                      parts: [
+                        { text: prompt },
+                        { inlineData: { mimeType: mimeType || 'image/jpeg', data: imageBase64 } },
+                      ],
+                    },
+                  ],
+                  generationConfig: {
+                    temperature: 0,
+                    responseMimeType: 'application/json',
+                  },
+                }),
+              },
+            );
+
+            const gJson = (await gRes.json()) as any;
+            if (!gRes.ok) {
+              return json({ error: gJson?.error?.message || 'Vision OCR request failed' }, 502);
+            }
+
+            const raw = gJson?.candidates?.[0]?.content?.parts?.[0]?.text ?? '{}';
+            let parsed: any = {};
+            try {
+              parsed = JSON.parse(raw);
+            } catch {
+              const m = /\{[\s\S]*\}/.exec(raw);
+              if (m) parsed = JSON.parse(m[0]);
+            }
+
+            const amtNum = Number(parsed?.amount);
+            const amount = Number.isFinite(amtNum) && amtNum > 0 ? String(amtNum) : null;
+            const reference = parsed?.reference ? String(parsed.reference).trim() : null;
+            const paidAt =
+              typeof parsed?.paidAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.paidAt)
+                ? parsed.paidAt
+                : null;
+            const validMethods = ['upi', 'bank_transfer', 'card', 'cash', 'other'];
+            const method = validMethods.includes(parsed?.method) ? parsed.method : 'upi';
+
+            return json({
+              amount,
+              reference,
+              paidAt,
+              method,
+              detected: Boolean(amount || reference || paidAt),
+            });
+          }
+
           if (req.method === 'POST' && req.url === '/api/auth/resolve-identifier') {
             const { identifier, portal } = await readBody();
             if (!identifier) return json({ error: 'Identifier is required' }, 400);
@@ -622,9 +696,11 @@ function authApiPlugin() {
             // In this PG model, rent is billed month-to-month on joining date, NOT calendar-month pro-rated on day 1
             await supabaseAdmin.from('rent_charges').delete().eq('admission_id', admissionId).ilike('description', '%pro-rated%');
 
-            // Ensure first month's rent charge exists (billed on joining date, not pro-rated)
+            // Ensure first rent charge exists (billed on joining date, multiplied by months paying; deposit & setup fee remain one-time)
             const monthlyRent = Number((adm as any).monthly_rent || 0);
-            if (monthlyRent > 0) {
+            const monthsPaying = Math.max(1, Math.floor(Number(payment?.months || 1)));
+            const initialRentTotal = monthlyRent * monthsPaying;
+            if (initialRentTotal > 0) {
               const { data: existingRent } = await supabaseAdmin
                 .from('rent_charges')
                 .select('id')
@@ -632,15 +708,24 @@ function authApiPlugin() {
                 .eq('charge_type', 'rent');
 
               if (!existingRent || existingRent.length === 0) {
+                const startIso = String((adm as any).admission_date);
+                const [sy, sm, sd] = startIso.split('-').map(Number);
+                const endDt = new Date(sy, sm - 1 + monthsPaying, sd - 1);
+                const endIso = `${endDt.getFullYear()}-${String(endDt.getMonth() + 1).padStart(2, '0')}-${String(endDt.getDate()).padStart(2, '0')}`;
                 await supabaseAdmin.from('rent_charges').insert({
                   tenant_id: adm.tenant_id,
                   resident_id: resident.id,
                   admission_id: admissionId,
                   building_id: adm.building_id,
                   charge_type: 'rent',
-                  description: `Rent — 1st Month (Joining: ${(adm as any).admission_date})`,
-                  due_date: (adm as any).admission_date,
-                  amount: monthlyRent,
+                  description:
+                    monthsPaying > 1
+                      ? `Rent — ${monthsPaying} Months (Joining: ${startIso})`
+                      : `Rent — 1st Month (Joining: ${startIso})`,
+                  period_start: startIso,
+                  period_end: endIso,
+                  due_date: startIso,
+                  amount: initialRentTotal,
                   status: 'unpaid',
                   created_by: null,
                 });
@@ -1472,6 +1557,118 @@ function authApiPlugin() {
             return json({ ok: true });
           }
 
+          if (req.method === 'POST' && req.url === '/api/property/update-floor') {
+            const authHeader = req.headers.authorization || '';
+            const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+            if (!token) return json({ error: 'Authentication required' }, 401);
+
+            const { floorId, floorNumber, name } = await readBody();
+            if (!floorId || floorNumber === undefined) {
+              return json({ error: 'floorId and floorNumber are required' }, 400);
+            }
+            const num = Number(floorNumber);
+            if (!Number.isInteger(num) || num < 0 || num > 100) {
+              return json({ error: 'Floor number must be between 0 and 100' }, 400);
+            }
+
+            const callerClient = createClient(viteEnv!.VITE_SUPABASE_URL || '', viteEnv!.VITE_SUPABASE_ANON_KEY || '', {
+              global: { headers: { Authorization: `Bearer ${token}` } },
+              auth: { persistSession: false, autoRefreshToken: false },
+            });
+            const { data: userRes, error: userErr } = await callerClient.auth.getUser();
+            if (userErr || !userRes?.user) return json({ error: 'Invalid session' }, 401);
+
+            const { data: fl, error: flErr } = await supabaseAdmin
+              .from('floors')
+              .select('id,tenant_id,building_id')
+              .eq('id', floorId)
+              .single();
+            if (flErr || !fl) return json({ error: 'Floor not found' }, 404);
+
+            const { data: canAccess } = await callerClient.rpc('can_access_building', {
+              p_tenant: fl.tenant_id,
+              p_building: fl.building_id,
+              p_roles: ['owner', 'manager'],
+            });
+            if (!canAccess) return json({ error: 'Not authorized to edit floors in this building' }, 403);
+
+            const cleanName = String(name ?? '').trim() || (num === 0 ? 'Ground Floor' : `Floor ${num}`);
+            const { error: updErr } = await supabaseAdmin
+              .from('floors')
+              .update({ floor_number: num, name: cleanName })
+              .eq('id', floorId);
+            if (updErr) {
+              if (updErr.code === '23505') {
+                return json({ error: `Floor ${num} already exists in this building` }, 409);
+              }
+              return json({ error: updErr.message }, 400);
+            }
+            return json({ ok: true });
+          }
+
+          if (req.method === 'POST' && req.url === '/api/property/update-room') {
+            const authHeader = req.headers.authorization || '';
+            const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+            if (!token) return json({ error: 'Authentication required' }, 401);
+
+            const { roomId, floorId, roomNumber } = await readBody();
+            const cleanNumber = String(roomNumber ?? '').trim();
+            if (!roomId || !floorId || !cleanNumber) {
+              return json({ error: 'roomId, floorId, and roomNumber are required' }, 400);
+            }
+
+            const callerClient = createClient(viteEnv!.VITE_SUPABASE_URL || '', viteEnv!.VITE_SUPABASE_ANON_KEY || '', {
+              global: { headers: { Authorization: `Bearer ${token}` } },
+              auth: { persistSession: false, autoRefreshToken: false },
+            });
+            const { data: userRes, error: userErr } = await callerClient.auth.getUser();
+            if (userErr || !userRes?.user) return json({ error: 'Invalid session' }, 401);
+
+            const { data: rm, error: rmErr } = await supabaseAdmin
+              .from('rooms')
+              .select('id,tenant_id,building_id,floor_id,room_number')
+              .eq('id', roomId)
+              .single();
+            if (rmErr || !rm) return json({ error: 'Room not found' }, 404);
+
+            const { data: canAccess } = await callerClient.rpc('can_access_building', {
+              p_tenant: rm.tenant_id,
+              p_building: rm.building_id,
+              p_roles: ['owner', 'manager'],
+            });
+            if (!canAccess) return json({ error: 'Not authorized to edit rooms in this building' }, 403);
+
+            // Verify target floor belongs to the same tenant and building
+            const { data: targetFl, error: flErr } = await supabaseAdmin
+              .from('floors')
+              .select('id,tenant_id,building_id')
+              .eq('id', floorId)
+              .single();
+            if (flErr || !targetFl || targetFl.tenant_id !== rm.tenant_id || targetFl.building_id !== rm.building_id) {
+              return json({ error: 'Selected floor does not belong to this building' }, 400);
+            }
+
+            const { error: updErr } = await supabaseAdmin
+              .from('rooms')
+              .update({ floor_id: floorId, room_number: cleanNumber })
+              .eq('id', roomId);
+            if (updErr) {
+              if (updErr.code === '23505') {
+                return json({ error: `Room ${cleanNumber} already exists in this building` }, 409);
+              }
+              return json({ error: updErr.message }, 400);
+            }
+
+            if (floorId !== rm.floor_id) {
+              await supabaseAdmin
+                .from('admissions')
+                .update({ floor_id: floorId })
+                .eq('room_id', roomId);
+            }
+
+            return json({ ok: true });
+          }
+
           if (req.method === 'GET' && req.url?.startsWith('/api/property/floors')) {
             const urlObj = new URL(req.url, 'http://localhost');
             const buildingId = urlObj.searchParams.get('buildingId');
@@ -1750,6 +1947,304 @@ function authApiPlugin() {
             }
 
             return json({ ok: true, discountApplied: discount - left });
+          }
+
+          // ------------------------------------------------------------------ Public PG lookup & self-join admission (Resident Portal)
+          if (req.method === 'GET' && req.url?.startsWith('/api/public/pg-by-code')) {
+            const urlObj = new URL(req.url, 'http://localhost');
+            const rawCode = (urlObj.searchParams.get('code') || '').trim().toUpperCase();
+            if (!rawCode) {
+              return json({ error: 'Please enter a PG unique code' }, 400);
+            }
+
+            const { data: tenant, error: tErr } = await (supabaseAdmin.from('tenants') as any)
+              .select('id,business_name,tenant_code,status')
+              .eq('tenant_code', rawCode)
+              .eq('status', 'active')
+              .maybeSingle();
+
+            if (tErr || !tenant) {
+              return json({ error: `No active PG found for code "${rawCode}". Please check the 4-digit code with your PG owner.` }, 404);
+            }
+
+            const { data: buildings } = await (supabaseAdmin.from('buildings') as any)
+              .select('id,name,address,city')
+              .eq('tenant_id', tenant.id)
+              .eq('status', 'active')
+              .order('name');
+
+            const bList = (buildings || []) as any[];
+            if (bList.length === 0) {
+              return json({
+                tenantId: tenant.id,
+                businessName: tenant.business_name,
+                tenantCode: tenant.tenant_code,
+                buildings: [],
+              });
+            }
+
+            const bIds = bList.map((b) => b.id);
+            const [{ data: floors }, { data: rooms }, { data: beds }, { data: assignments }, { data: pendingAdms }] =
+              await Promise.all([
+                supabaseAdmin
+                  .from('floors')
+                  .select('id,building_id,floor_number,name')
+                  .in('building_id', bIds)
+                  .order('floor_number'),
+                supabaseAdmin
+                  .from('rooms')
+                  .select('id,building_id,floor_id,room_number,sharing_capacity,base_monthly_rent,status')
+                  .in('building_id', bIds)
+                  .eq('status', 'active')
+                  .order('room_number'),
+                supabaseAdmin
+                  .from('beds')
+                  .select('id,building_id,room_id,bed_label,status')
+                  .in('building_id', bIds)
+                  .eq('status', 'active')
+                  .order('bed_label'),
+                supabaseAdmin
+                  .from('resident_room_assignments')
+                  .select('bed_id')
+                  .in('building_id', bIds)
+                  .is('end_at', null),
+                supabaseAdmin
+                  .from('admissions')
+                  .select('bed_id')
+                  .in('building_id', bIds)
+                  .eq('status', 'pending_review'),
+              ]);
+
+            const occupiedBeds = new Set(((assignments || []) as any[]).map((a) => a.bed_id));
+            const pendingBeds = new Set(((pendingAdms || []) as any[]).map((a) => a.bed_id));
+
+            const payloadBuildings = bList.map((b) => {
+              const bFloors = ((floors || []) as any[])
+                .filter((f) => f.building_id === b.id)
+                .map((f) => {
+                  const fRooms = ((rooms || []) as any[])
+                    .filter((r) => r.floor_id === f.id)
+                    .map((r) => {
+                      const rBeds = ((beds || []) as any[])
+                        .filter((bd) => bd.room_id === r.id)
+                        .map((bd) => ({
+                          bed_id: bd.id,
+                          label: bd.bed_label,
+                          available: !occupiedBeds.has(bd.id) && !pendingBeds.has(bd.id),
+                        }));
+                      return {
+                        room_id: r.id,
+                        room_number: r.room_number,
+                        capacity: Number(r.sharing_capacity),
+                        rent: Number(r.base_monthly_rent),
+                        beds: rBeds,
+                      };
+                    });
+                  return {
+                    floor_id: f.id,
+                    floor_number: Number(f.floor_number),
+                    floor_name: f.name || (Number(f.floor_number) === 0 ? 'Ground Floor' : `Floor ${f.floor_number}`),
+                    rooms: fRooms,
+                  };
+                });
+              return {
+                id: b.id,
+                name: b.name,
+                address: b.address,
+                city: b.city,
+                floors: bFloors,
+              };
+            });
+
+            return json({
+              tenantId: tenant.id,
+              businessName: tenant.business_name,
+              tenantCode: tenant.tenant_code,
+              buildings: payloadBuildings,
+            });
+          }
+
+          if (req.method === 'POST' && req.url === '/api/public/join-admission') {
+            const body = await readBody();
+            const rawCode = String(body?.tenantCode || '').trim().toUpperCase();
+            const bedId = String(body?.bedId || '').trim();
+            const admissionDate = String(body?.admissionDate || '').trim();
+            const resData = body?.resident || {};
+            const docs = Array.isArray(body?.documents) ? body.documents.slice(0, 5) : [];
+
+            if (!rawCode || !bedId || !admissionDate) {
+              return json({ error: 'PG code, bed selection, and move-in date are required' }, 400);
+            }
+
+            const fullName = String(resData.full_name || '').trim();
+            const phone = String(resData.phone || '').trim();
+            const email = String(resData.email || '').trim().toLowerCase();
+            const last4 = String(resData.id_number_last4 || '').replace(/\s/g, '').slice(-4);
+
+            if (fullName.length < 2) return json({ error: 'Full name is required' }, 400);
+            if (!/^\+?[0-9 ]{10,15}$/.test(phone)) return json({ error: 'Enter a valid mobile number' }, 400);
+            if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: 'Enter a valid email address' }, 400);
+            if (last4 && !/^[A-Za-z0-9]{4}$/.test(last4)) return json({ error: 'Enter exactly the last 4 characters of your ID' }, 400);
+
+            const { data: tenant } = await (supabaseAdmin.from('tenants') as any)
+              .select('id,business_name,status,owner_user_id')
+              .eq('tenant_code', rawCode)
+              .eq('status', 'active')
+              .maybeSingle();
+            if (!tenant) return json({ error: 'PG code is invalid or inactive' }, 404);
+
+            const { data: bed } = await (supabaseAdmin.from('beds') as any)
+              .select('id,tenant_id,building_id,room_id,bed_label,status')
+              .eq('id', bedId)
+              .eq('tenant_id', tenant.id)
+              .eq('status', 'active')
+              .maybeSingle();
+            if (!bed) return json({ error: 'Selected bed is not available in this PG' }, 404);
+
+            const [{ data: building }, { data: room }, { data: activeAssign }, { data: pendingAdm }] = await Promise.all([
+              (supabaseAdmin.from('buildings') as any).select('id,name,status').eq('id', bed.building_id).single(),
+              (supabaseAdmin.from('rooms') as any).select('id,floor_id,room_number,base_monthly_rent,status').eq('id', bed.room_id).single(),
+              (supabaseAdmin.from('resident_room_assignments') as any).select('id').eq('bed_id', bed.id).is('end_at', null).limit(1),
+              (supabaseAdmin.from('admissions') as any).select('id').eq('bed_id', bed.id).eq('status', 'pending_review').limit(1),
+            ]);
+
+            if (!building || building.status !== 'active' || !room || room.status !== 'active') {
+              return json({ error: 'Selected room/building is not active' }, 400);
+            }
+            if ((activeAssign && activeAssign.length > 0) || (pendingAdm && pendingAdm.length > 0)) {
+              return json({ error: 'This bed was just claimed or already has a pending request. Please select another vacant bed.' }, 409);
+            }
+
+            // Duplicate mobile check within tenant
+            const phoneNorm = phone.replace(/\D/g, '').slice(-10);
+            const { data: existingResidents } = await (supabaseAdmin.from('residents') as any)
+              .select('id,phone,status')
+              .eq('tenant_id', tenant.id)
+              .in('status', ['pending', 'active']);
+            const dup = (existingResidents || []).find((r: any) => String(r.phone || '').replace(/\D/g, '').slice(-10) === phoneNorm);
+            if (dup) {
+              return json({ error: 'This mobile number is already registered with this PG' }, 409);
+            }
+
+            // Validate uploaded KYC documents before inserting DB rows
+            const allowedMimes = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
+            const parsedDocs: { fileName: string; mimeType: string; buffer: Buffer; documentType: string }[] = [];
+            for (const d of docs) {
+              const mime = String(d?.mimeType || '');
+              const dataUrl = String(d?.dataUrl || '');
+              if (!allowedMimes.has(mime) || !dataUrl.includes(',')) {
+                return json({ error: 'KYC files must be JPEG, PNG, WebP, or PDF' }, 400);
+              }
+              const base64 = dataUrl.split(',')[1] || '';
+              const buf = Buffer.from(base64, 'base64');
+              if (buf.length === 0 || buf.length > 5 * 1024 * 1024) {
+                return json({ error: 'Each KYC file must be under 5 MB' }, 400);
+              }
+              parsedDocs.push({
+                fileName: String(d.fileName || 'kyc-document').replace(/[^a-zA-Z0-9._-]/g, '_'),
+                mimeType: mime,
+                buffer: buf,
+                documentType: String(d.documentType || 'id_proof'),
+              });
+            }
+
+            const { data: resRow, error: rErr } = await (supabaseAdmin.from('residents') as any)
+              .insert({
+                tenant_id: tenant.id,
+                full_name: fullName,
+                phone,
+                email: email || null,
+                gender: resData.gender || null,
+                date_of_birth: resData.date_of_birth || null,
+                occupation: resData.occupation || null,
+                emergency_contact_name: resData.emergency_contact_name || null,
+                emergency_contact_phone: resData.emergency_contact_phone || null,
+                id_number_last4: last4 || null,
+                status: 'pending',
+              })
+              .select('id')
+              .single();
+
+            if (rErr || !resRow) {
+              return json({ error: rErr?.message || 'Failed to create resident profile' }, 400);
+            }
+
+            const monthlyRent = Number(room.base_monthly_rent || 0);
+            const { data: admRow, error: aErr } = await (supabaseAdmin.from('admissions') as any)
+              .insert({
+                tenant_id: tenant.id,
+                resident_id: resRow.id,
+                building_id: bed.building_id,
+                floor_id: room.floor_id,
+                room_id: room.id,
+                bed_id: bed.id,
+                admission_date: admissionDate,
+                monthly_rent: monthlyRent,
+                security_deposit: monthlyRent * 2,
+                setup_fee: 0,
+                mess_included: true,
+                source: 'Resident Portal Self-Join',
+                status: 'pending_review',
+                created_by: tenant.owner_user_id,
+              })
+              .select('id')
+              .single();
+
+            if (aErr || !admRow) {
+              await (supabaseAdmin.from('residents') as any).delete().eq('id', resRow.id);
+              return json({ error: aErr?.message || 'Failed to submit admission request' }, 400);
+            }
+
+            for (const doc of parsedDocs) {
+              const storagePath = `${tenant.id}/residents/${resRow.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${doc.fileName}`;
+              const { error: upErr } = await supabaseAdmin.storage
+                .from('resident-documents')
+                .upload(storagePath, doc.buffer, { contentType: doc.mimeType, upsert: false });
+              if (!upErr) {
+                await (supabaseAdmin.from('resident_documents') as any).insert({
+                  tenant_id: tenant.id,
+                  resident_id: resRow.id,
+                  document_type: doc.documentType,
+                  storage_path: storagePath,
+                  file_name: doc.fileName,
+                  mime_type: doc.mimeType,
+                  size_bytes: doc.buffer.length,
+                  uploaded_at: new Date().toISOString(),
+                  verification_status: 'pending',
+                });
+              }
+            }
+
+            // Notify active owners/managers
+            const { data: staffMems } = await (supabaseAdmin.from('tenant_memberships') as any)
+              .select('user_id')
+              .eq('tenant_id', tenant.id)
+              .in('role', ['owner', 'manager'])
+              .eq('status', 'active');
+
+            if (staffMems && staffMems.length > 0) {
+              await (supabaseAdmin.from('notifications') as any).insert(
+                staffMems.map((m: any) => ({
+                  tenant_id: tenant.id,
+                  user_id: m.user_id,
+                  type: 'admission',
+                  title: 'New join request awaiting approval',
+                  body: `${fullName} requested Room ${room.room_number} · ${bed.bed_label} (${building.name})`,
+                  entity_type: 'admission',
+                  entity_id: admRow.id,
+                })),
+              );
+            }
+
+            return json({
+              ok: true,
+              admissionId: admRow.id,
+              businessName: tenant.business_name,
+              buildingName: building.name,
+              roomNumber: room.room_number,
+              bedLabel: bed.bed_label,
+              monthlyRent,
+            });
           }
 
           next();

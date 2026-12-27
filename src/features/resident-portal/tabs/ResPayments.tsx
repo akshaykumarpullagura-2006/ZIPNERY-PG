@@ -8,15 +8,16 @@
  */
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertOctagon, CheckCircle2, Clock, ListFilter, RotateCcw } from 'lucide-react';
+import { AlertOctagon, CheckCircle2, Clock, Download, ListFilter, RotateCcw } from 'lucide-react';
 import { useAsync } from '../../../lib/hooks';
 import { addDays, fmtDate, inr, isoDate, label } from '../../../lib/format';
 import { cx } from '../../../lib/cx';
 import { Async, Badge, Button, Drawer, Empty } from '../../../components/ui';
-import { listMyCharges, listMyPayments } from '../api';
+import { listMyCharges, listMyPayments, listMyPaymentSubmissions } from '../api';
 import { advanceBalance, nextRentDue, openCharges, paymentTitle } from '../money';
-import type { MyCharge, MyPayment, ResidentProfile } from '../types';
+import type { MyCharge, MyPayment, MyPaymentSubmission, ResidentProfile } from '../types';
 import { TopBar } from '../ui/Headers';
+import { downloadReceiptPdf } from '../receiptPdf';
 import { PaySheet } from './PaySheet';
 
 type Tab = 'overview' | 'rent' | 'other' | 'history';
@@ -42,6 +43,8 @@ export function ResPayments({ p }: { p: ResidentProfile }) {
   const [receipt, setReceipt] = useState<MyPayment | null>(null);
   const dues = useAsync(() => listMyCharges(), []);
   const pays = useAsync(() => listMyPayments(), []);
+  const submissions = useAsync(() => listMyPaymentSubmissions(), []);
+  const pendingOrRejected = (submissions.data ?? []).filter((s) => s.status !== 'approved');
 
   const since = PERIODS.find((x) => x.id === period)!.days;
   const from = since ? addDays(isoDate(), -since) : '';
@@ -58,8 +61,8 @@ export function ResPayments({ p }: { p: ResidentProfile }) {
   const fineCount = openFines.length;
   const totalFines = useMemo(() => openFines.reduce((s, c) => s + Number(c.balance), 0), [openFines]);
   const total = openCharges(allCharges).reduce((s, c) => s + Number(c.balance), 0);
-  const next = nextRentDue(allCharges, p.monthly_rent);
   const advance = advanceBalance(pays.data ?? []);
+  const next = nextRentDue(allCharges, p.monthly_rent, p.admission_date, advance);
   const upcoming = openCharges(allCharges).sort((a, b) => a.due_date.localeCompare(b.due_date));
 
   const tabs: { id: Tab; label: string; badge?: number }[] = useMemo(
@@ -109,7 +112,7 @@ export function ResPayments({ p }: { p: ResidentProfile }) {
     <>
       <TopBar title="Payments" action={filterButton} />
 
-      <section className="resident-payments-hero -mt-4 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 pt-6 pb-8 mb-4">
+      <section className="resident-payments-hero -mt-4 lg:mt-0 -mx-4 lg:mx-0 px-4 lg:px-6 pt-6 pb-8 mb-4">
         <div className="relative z-10">
           <p className="resident-hero-eyebrow">Payments & receipts</p>
           <div className="mt-2 flex items-end justify-between gap-3">
@@ -187,10 +190,21 @@ export function ResPayments({ p }: { p: ResidentProfile }) {
             <>
               <div className="grid grid-cols-2 gap-3">
                 <Tile title="Next Rent Due" value={inr(next.amount)} hint={fmtDate(next.dueDate)} />
-                <Tile title="Rent Cycle" value="Monthly" hint="Billed on the 1st, due by the 5th" />
+                <Tile
+                  title="Rent Cycle"
+                  value={next.coveredMonths > 1 ? `${next.coveredMonths} Months` : 'Monthly'}
+                  hint={
+                    next.coveredMonths > 1
+                      ? next.billed
+                        ? `${next.coveredMonths}-month joining rent`
+                        : `Prepaid until ${fmtDate(next.dueDate)}`
+                      : 'Billed monthly from your joining date'
+                  }
+                />
                 <Tile title="Security Deposit" value={inr(p.security_deposit)} hint="Refundable" />
                 <Tile title="Advance Balance" value={inr(advance)} hint={advance > 0 ? 'Applied to your next dues' : 'No advance'} />
               </div>
+              {pendingOrRejected.length > 0 && <SubmissionList rows={pendingOrRejected} />}
               <section className="resident-card rounded-2xl p-4">
                 <div className="flex items-center justify-between mb-1">
                   <h2 className="text-[15px] font-semibold">Recent Payments</h2>
@@ -234,20 +248,23 @@ export function ResPayments({ p }: { p: ResidentProfile }) {
 
       {tab === 'history' && (
         <Async state={pays}>
-          {() =>
-            payments.length === 0 ? (
-              <Empty title="No payments yet" />
-            ) : (
-              <section className="resident-card rounded-2xl px-4">
-                <PaymentList rows={payments} onOpen={setReceipt} />
-              </section>
-            )
-          }
+          {() => (
+            <div className="space-y-4">
+              {pendingOrRejected.length > 0 && <SubmissionList rows={pendingOrRejected} />}
+              {payments.length === 0 ? (
+                <Empty title="No approved payments yet" />
+              ) : (
+                <section className="resident-card rounded-2xl px-4">
+                  <PaymentList rows={payments} onOpen={setReceipt} />
+                </section>
+              )}
+            </div>
+          )}
         </Async>
       )}
 
-      {pay && <PaySheet p={p} onClose={() => setPay(false)} />}
-      {receipt && <ReceiptSheet payment={receipt} business={p.business_name} onClose={() => setReceipt(null)} />}
+      {pay && <PaySheet p={p} onClose={() => setPay(false)} onSubmitted={() => void submissions.reload()} />}
+      {receipt && <ReceiptSheet payment={receipt} profile={p} onClose={() => setReceipt(null)} />}
     </>
   );
 }
@@ -259,6 +276,41 @@ function Tile({ title, value, hint }: { title: string; value: string; hint: stri
       <p className="text-[20px] font-bold text-brand-600 tabular mt-1">{value}</p>
       <p className="text-[12px] text-muted mt-0.5">{hint}</p>
     </div>
+  );
+}
+
+function SubmissionList({ rows }: { rows: MyPaymentSubmission[] }) {
+  return (
+    <section className="resident-card rounded-2xl p-4 space-y-2">
+      <h2 className="text-[15px] font-semibold">Payment Approvals</h2>
+      <ul className="divide-y divide-line">
+        {rows.map((s) => (
+          <li key={s.id} className="flex items-center justify-between gap-3 py-2.5 text-[13px]">
+            <span className="min-w-0">
+              <span className="block font-medium truncate">
+                {label(s.payment_method)}
+                {s.transaction_reference ? ` · Ref: ${s.transaction_reference}` : ''}
+              </span>
+              <span className="text-[12px] text-muted">Submitted {fmtDate(s.paid_at)}</span>
+              {s.status === 'rejected' && s.review_note && (
+                <span className="block text-[11.5px] text-bad mt-0.5">{s.review_note}</span>
+              )}
+            </span>
+            <span className="text-right shrink-0">
+              <span className="block tabular font-semibold">{inr(s.amount, true)}</span>
+              <span
+                className={cx(
+                  'inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full mt-0.5',
+                  s.status === 'pending' ? 'bg-amber-100 text-amber-800' : 'bg-bad-bg text-bad',
+                )}
+              >
+                {s.status === 'pending' ? 'Pending Approval' : 'Rejected'}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -337,10 +389,20 @@ function ChargeList({ rows, showType }: { rows: MyCharge[]; showType?: boolean }
   );
 }
 
-function ReceiptSheet({ payment: x, business, onClose }: { payment: MyPayment; business: string; onClose: () => void }) {
+function ReceiptSheet({ payment: x, profile, onClose }: { payment: MyPayment; profile: ResidentProfile; onClose: () => void }) {
   const applied = x.payment_allocations.reduce((s, a) => s + Number(a.allocated_amount), 0);
+  const business = profile.business_name || profile.building_name;
+  const footer = (
+    <div className="flex items-center justify-end gap-2 w-full">
+      <Button variant="ghost" onClick={onClose}>Close</Button>
+      <Button onClick={() => downloadReceiptPdf({ payment: x, profile })}>
+        <Download className="size-4" aria-hidden />
+        Download PDF
+      </Button>
+    </div>
+  );
   return (
-    <Drawer open onClose={onClose} title="Payment receipt">
+    <Drawer open onClose={onClose} title="Payment receipt" footer={footer}>
       <div className="rounded-xl border border-line p-4 text-[13px] space-y-3">
         <div className="flex justify-between">
           <span className="font-semibold">{business}</span>

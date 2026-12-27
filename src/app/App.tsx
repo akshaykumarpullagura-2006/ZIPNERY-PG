@@ -30,6 +30,7 @@ const Residents = lazy(() => import('../features/residents/Residents'));
 const NewAdmission = lazy(() => import('../features/residents/NewAdmission'));
 const ResidentPortalServer = lazy(() => import('../features/residents/ResidentPortalServer'));
 const Payments = lazy(() => import('../features/billing/Payments'));
+const PaymentApprovals = lazy(() => import('../features/billing/PaymentApprovals'));
 const Expenses = lazy(() => import('../features/expenses/Expenses'));
 const Complaints = lazy(() => import('../features/maintenance/Complaints'));
 const Maintenance = lazy(() => import('../features/maintenance/Maintenance'));
@@ -82,6 +83,7 @@ export default function App() {
       <Route path="admissions/new" element={<NewAdmission />} />
       <Route path="resident-portal-server" element={<ResidentPortalServer />} />
       <Route path="payments" element={<Payments />} />
+      <Route path="payment-approvals" element={<PaymentApprovals />} />
       <Route path="expenses" element={<Expenses />} />
       <Route path="complaints" element={<Complaints />} />
       <Route path="maintenance" element={<Maintenance />} />
@@ -104,6 +106,7 @@ export default function App() {
       <Route path="admissions/new" element={<NewAdmission />} />
       <Route path="resident-portal-server" element={<ResidentPortalServer />} />
       <Route path="payments" element={<Payments />} />
+      <Route path="payment-approvals" element={<PaymentApprovals />} />
       <Route path="expenses" element={<Expenses />} />
       <Route path="complaints" element={<Complaints />} />
       <Route path="maintenance" element={<Maintenance />} />
@@ -410,8 +413,23 @@ export default function App() {
           }
         />
 
+        {/* /admin alias: Owner or Manager portal on single-port URLs */}
+        <Route
+          path="/admin"
+          element={
+            <Gate allow={isPlatformAdmin || isOwnerActive || isManagerActive}>
+              <BuildingProvider>
+                {isManagerActive && !isOwnerActive && !isPlatformAdmin ? <ManagerShell /> : <OwnerShell />}
+              </BuildingProvider>
+            </Gate>
+          }
+        >
+          {isManagerActive && !isOwnerActive && !isPlatformAdmin ? managerRoutes : ownerRoutes}
+        </Route>
+
         {/* Platform Super Admin */}
         <Route path="/platformadmin/*" element={<Gate allow={isPlatformAdmin}><PlatformApp /></Gate>} />
+        <Route path="/superadmin/*" element={<Gate allow={isPlatformAdmin}><PlatformApp /></Gate>} />
         <Route path="/platform/*" element={<Navigate to="/platformadmin" replace />} />
 
         {/* Catch-all */}

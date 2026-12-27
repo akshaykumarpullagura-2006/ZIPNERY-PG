@@ -5,16 +5,17 @@ import { useAsync } from '../../../lib/hooks';
 import { addDays, fmtDate, isoDate } from '../../../lib/format';
 import { Async, Button, Card, Table, Td, Toast } from '../../../components/ui';
 import { listMenus } from '../api';
-import { MEALS, monday } from '../meals';
-import type { MealType, Menu } from '../types';
+import { getActiveMeals, monday } from '../meals';
+import type { MealTimings, MealType, Menu } from '../types';
 import { MenuDrawer } from './MenuDrawer';
 
-export function WeekPlanner({ buildingId }: { buildingId: string }) {
+export function WeekPlanner({ buildingId, timings }: { buildingId: string; timings?: MealTimings | null }) {
   const [start, setStart] = useState(monday(isoDate()));
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   const st = useAsync(() => listMenus(buildingId, days[0], days[6]), [buildingId, start]);
-  const [edit, setEdit] = useState<{ date: string; meal: MealType; menu?: Menu } | null>(null);
+  const [edit, setEdit] = useState<{ date: string; meal: MealType; menu?: Menu; start?: string; end?: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const activeMeals = getActiveMeals(timings);
   const find = (d: string, m: MealType) => (st.data ?? []).find((x) => x.meal_date === d && x.meal_type === m);
   const today = isoDate();
 
@@ -34,20 +35,20 @@ export function WeekPlanner({ buildingId }: { buildingId: string }) {
     <Card title="Weekly menu planner" action={weekNav}>
       <Async state={st}>
         {() => (
-          <Table head={['Day', ...MEALS.map((m) => m.label)]}>
+          <Table head={['Day', ...activeMeals.map((m) => m.label)]}>
             {days.map((d) => (
               <tr key={d} className={d === today ? 'bg-brand-50/50' : ''}>
                 <Td className="whitespace-nowrap font-medium">
                   {new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' })}
                 </Td>
-                {MEALS.map((m) => {
+                {activeMeals.map((m) => {
                   const menu = find(d, m.id);
                   const past = d < today;
                   return (
                     <Td key={m.id}>
                       <button
                         disabled={past && !!menu}
-                        onClick={() => setEdit({ date: d, meal: m.id, menu })}
+                        onClick={() => setEdit({ date: d, meal: m.id, menu, start: m.start, end: m.end })}
                         className={
                           'group w-full text-left flex items-start gap-2 rounded-md p-1 -m-1 hover:bg-subtle ' +
                           'disabled:hover:bg-transparent cursor-pointer disabled:cursor-default'
@@ -73,6 +74,8 @@ export function WeekPlanner({ buildingId }: { buildingId: string }) {
           date={edit.date}
           meal={edit.meal}
           menu={edit.menu}
+          defaultStart={edit.start}
+          defaultEnd={edit.end}
           onClose={() => setEdit(null)}
           onSaved={(m) => {
             setEdit(null);

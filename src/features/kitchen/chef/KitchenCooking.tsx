@@ -12,7 +12,7 @@ import { useBuilding } from '../../access/useBuilding';
 import { Async, Badge, Button, Empty, Input } from '../../../components/ui';
 import { SectionPromoBanner } from '../../../components/SectionPromoBanner';
 import { getMealCounts, listMealReviews } from '../api';
-import { MEALS } from '../meals';
+import { ALL_MEALS } from '../meals';
 import type { MealCount, MealType } from '../types';
 import { KitchenTopBar } from './ui/KitchenHeaders';
 import { useKitchenBase } from './useKitchenBase';
@@ -37,9 +37,10 @@ export function KitchenCooking() {
     const map: Record<MealType, { avg: number; count: number }> = {
       breakfast: { avg: 0, count: 0 },
       lunch: { avg: 0, count: 0 },
+      snacks: { avg: 0, count: 0 },
       dinner: { avg: 0, count: 0 },
     };
-    for (const m of ['breakfast', 'lunch', 'dinner'] as MealType[]) {
+    for (const m of ['breakfast', 'lunch', 'snacks', 'dinner'] as MealType[]) {
       const list = reviews.filter((r) => r.meal_menus?.meal_type === m);
       if (list.length > 0) {
         const total = list.reduce((acc, r) => acc + (r.rating || 0), 0);
@@ -94,7 +95,7 @@ export function KitchenCooking() {
           ) : (
             <ul className="space-y-4">
               {s.meals.map((m) => {
-                const meta = MEALS.find((x) => x.id === m.meal_type)!;
+                const meta = ALL_MEALS.find((x) => x.id === m.meal_type)!;
                 const expected = s.total_residents - m.not_eating;
                 const pct = s.total_residents ? Math.round((expected / s.total_residents) * 100) : 0;
                 const rating = ratingsByMeal[m.meal_type] || { avg: 0, count: 0 };

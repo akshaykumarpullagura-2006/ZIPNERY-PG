@@ -3,10 +3,10 @@
  * and subscription status, trial end, limits and price override.
  */
 import { useState } from 'react';
-import { useMutation } from '../../../lib/hooks';
+import { useAsync, useMutation } from '../../../lib/hooks';
 import { inr, label } from '../../../lib/format';
 import { Button, Card, Drawer, ErrorBanner, Field, Input, Select } from '../../../components/ui';
-import { setTenantStatus, updateSubscription } from '../api';
+import { listPlans, setTenantStatus, updateSubscription } from '../api';
 import type { TenantAccount } from '../types';
 
 const TENANT_STATUSES = ['active', 'suspended', 'banned', 'closed'];
@@ -14,9 +14,11 @@ const SUBSCRIPTION_STATUSES = ['trialing', 'active', 'past_due', 'grace_period',
 
 export function TenantDrawer({ t, onClose, onDone }: { t: TenantAccount; onClose: () => void; onDone: (m: string) => void }) {
   const s = t.subscriptions[0];
+  const plans = useAsync(() => listPlans(), []);
   const [status, setStatus] = useState(t.status);
   const [reason, setReason] = useState('');
   const [sub, setSub] = useState({
+    plan_id: s?.plan_id ?? '',
     status: s?.status ?? 'trialing',
     trial_end: s?.trial_end?.slice(0, 10) ?? '',
     resident_limit: String(s?.resident_limit ?? ''),
@@ -27,6 +29,7 @@ export function TenantDrawer({ t, onClose, onDone }: { t: TenantAccount; onClose
   const ms = useMutation(() => setTenantStatus(t.id, status, reason));
   const mu = useMutation(() =>
     updateSubscription(t.id, {
+      planId: sub.plan_id || null,
       status: sub.status,
       // Trial ends at the end of the chosen day (local time).
       trialEnd: sub.trial_end ? new Date(sub.trial_end + 'T23:59:59').toISOString() : null,
@@ -39,6 +42,22 @@ export function TenantDrawer({ t, onClose, onDone }: { t: TenantAccount; onClose
   // Unapproved tenants are handled through onboarding review instead.
   const approved = !['pending', 'changes_requested', 'rejected'].includes(t.status);
   const setS = (k: keyof typeof sub) => (e: { target: { value: string } }) => setSub({ ...sub, [k]: e.target.value });
+  const selectedPlan = (plans.data ?? []).find((p) => p.id === sub.plan_id);
+  const handlePlanChange = (planId: string) => {
+    const chosen = (plans.data ?? []).find((p) => p.id === planId);
+    if (!chosen) {
+      setSub({ ...sub, plan_id: planId });
+      return;
+    }
+    setSub({
+      ...sub,
+      plan_id: chosen.id,
+      resident_limit: String(chosen.included_residents),
+      manager_limit: String(chosen.max_managers),
+      chef_limit: String(chosen.max_chefs),
+      price_override: '',
+    });
+  };
 
   return (
     <Drawer open onClose={onClose} title={t.business_name} wide>
@@ -75,6 +94,17 @@ export function TenantDrawer({ t, onClose, onDone }: { t: TenantAccount; onClose
           <div className="space-y-3">
             <ErrorBanner error={mu.error} />
             <div className="grid sm:grid-cols-3 gap-3">
+              <Field label="Subscription plan">
+                {(id) => (
+                  <Select id={id} value={sub.plan_id} onChange={(e) => handlePlanChange(e.target.value)}>
+                    {(plans.data ?? []).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({inr(p.monthly_price)}/mo{!p.is_active ? ' · inactive' : ''})
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
               <Field label="Status">
                 {(id) => (
                   <Select id={id} value={sub.status} onChange={setS('status')}>
@@ -83,7 +113,10 @@ export function TenantDrawer({ t, onClose, onDone }: { t: TenantAccount; onClose
                 )}
               </Field>
               <Field label="Trial ends">{(id) => <Input id={id} type="date" value={sub.trial_end} onChange={setS('trial_end')} />}</Field>
-              <Field label="Price override (₹/mo)" hint={`Plan: ${inr(s.subscription_plans.monthly_price)}`}>
+              <Field
+                label="Price override (₹/mo)"
+                hint={`Plan: ${inr(selectedPlan?.monthly_price ?? s.subscription_plans.monthly_price)}`}
+              >
                 {(id) => <Input id={id} type="number" min={0} value={sub.price_override} onChange={setS('price_override')} />}
               </Field>
               <Field label="Resident limit">

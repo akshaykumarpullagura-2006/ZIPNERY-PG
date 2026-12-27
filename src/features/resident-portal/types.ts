@@ -11,6 +11,8 @@ export interface ResidentProfile {
   email: string | null;
   business_name: string;
   logo_url?: string | null;
+  payment_qr_url?: string | null;
+  payment_upi_id?: string | null;
   building_id: string;
   building_name: string;
   building_address: string | null;
@@ -56,6 +58,19 @@ export interface MyPayment {
   payment_allocations: { allocated_amount: number; rent_charges: { description: string; charge_type: string } | null }[];
 }
 
+export interface MyPaymentSubmission {
+  id: string;
+  amount: number;
+  payment_method: string;
+  transaction_reference: string | null;
+  paid_at: string;
+  notes: string | null;
+  screenshot_path: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  review_note: string | null;
+  created_at: string;
+}
+
 export interface DayMenu {
   id: string;
   meal_type: string;
@@ -80,4 +95,30 @@ export interface ResidentNotice {
   body: string;
   category: string;
   published_at: string | null;
+}
+
+export interface RoomTransferRecord {
+  id: string;
+  transfer_kind: 'transfer' | 'swap';
+  from_building_name: string | null;
+  from_room_number: string | null;
+  from_bed_label: string | null;
+  from_monthly_rent: number;
+  to_building_name: string | null;
+  to_room_number: string | null;
+  to_bed_label: string | null;
+  to_monthly_rent: number;
+  rent_difference: number;
+  deposit_amount: number;
+  amount_paid: number;
+  next_due_amount: number;
+  paid_until: string | null;
+  remaining_months: number;
+  swap_date: string | null;
+  notes: string | null;
+  status: 'pending_acceptance' | 'accepted' | 'rejected';
+  created_at: string;
+  accepted_at: string | null;
+  rejection_reason: string | null;
+  rejected_at: string | null;
 }

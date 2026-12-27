@@ -6,7 +6,7 @@ import { addDays, fmtDate, isoDate } from '../../../lib/format';
 import { Async, Card, Empty, Input, StatCard, Table, Td } from '../../../components/ui';
 import { HBars } from '../../../components/Charts';
 import { listMealReviews } from '../api';
-import { MEALS } from '../meals';
+import { ALL_MEALS } from '../meals';
 
 export function MealReviews({ buildingId }: { buildingId: string }) {
   const [from, setFrom] = useState(addDays(isoDate(), -30));
@@ -15,7 +15,7 @@ export function MealReviews({ buildingId }: { buildingId: string }) {
   const avg = rows.length ? rows.reduce((s, r) => s + r.rating, 0) / rows.length : 0;
   const byMeal = useMemo(
     () =>
-      MEALS.map((m) => {
+      ALL_MEALS.map((m) => {
         const rs = rows.filter((r) => r.meal_menus.meal_type === m.id);
         return { name: m.label, value: rs.length ? Math.round((rs.reduce((s, r) => s + r.rating, 0) / rs.length) * 10) / 10 : 0 };
       }),

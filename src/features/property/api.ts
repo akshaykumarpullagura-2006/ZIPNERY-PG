@@ -3,7 +3,7 @@
  * Structure changes go through RPCs (they keep capacity and occupancy consistent);
  * occupancy itself is derived from active bed assignments by `building_layout`.
  */
-import { q, rpc } from '../../lib/api';
+import { ApiError, q, rpc } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
 import type { BuildingRequest, FloorOption, LayoutFloor, RoomOption } from './types';
 
@@ -130,6 +130,103 @@ export async function updateRoomCapacity(roomId: string, capacity: number, month
     }
     throw err;
   }
+}
+
+/** Updates an existing floor's number and display name via trusted RPC. */
+export async function updateFloor(floorId: string, floorNumber: number, name: string | null): Promise<true> {
+  if (!Number.isInteger(floorNumber) || floorNumber < 0 || floorNumber > 100) {
+    throw new ApiError('VALIDATION_ERROR', 'Floor number must be between 0 and 100');
+  }
+  try {
+    await rpc('update_floor', { p_floor: floorId, p_floor_number: floorNumber, p_name: name });
+    return true;
+  } catch (err: unknown) {
+    const e = err as ErrorLike;
+    if (e?.message?.includes('Could not find the function') || e?.code === 'NOT_FOUND') {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        throw new ApiError('UNAUTHENTICATED', 'Please sign in again to edit floors');
+      }
+      const res = await fetch('/api/property/update-floor', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ floorId, floorNumber, name }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new ApiError(res.status === 409 ? 'CONFLICT' : 'VALIDATION_ERROR', body.error || 'Failed to update floor');
+      }
+      return true;
+    }
+    throw err;
+  }
+}
+
+/** Updates a room's floor, room number, sharing capacity, and/or monthly rent. */
+export async function updateRoomDetails(params: {
+  roomId: string;
+  floorId: string;
+  roomNumber: string;
+  capacity: number;
+  monthlyRent: number;
+  currentFloorId: string;
+  currentRoomNumber: string;
+  currentCapacity: number;
+  currentRent: number;
+}): Promise<true> {
+  const cleanNumber = params.roomNumber.trim();
+  if (!cleanNumber) {
+    throw new ApiError('VALIDATION_ERROR', 'Room number is required');
+  }
+  if (!Number.isInteger(params.capacity) || params.capacity < 1 || params.capacity > 12) {
+    throw new ApiError('VALIDATION_ERROR', 'Sharing must be between 1 and 12 beds');
+  }
+  if (Number.isNaN(params.monthlyRent) || params.monthlyRent < 0) {
+    throw new ApiError('VALIDATION_ERROR', 'Monthly rent cannot be negative');
+  }
+
+  if (params.capacity !== params.currentCapacity || params.monthlyRent !== params.currentRent) {
+    await updateRoomCapacity(params.roomId, params.capacity, params.monthlyRent);
+  }
+
+  if (params.floorId !== params.currentFloorId || cleanNumber !== params.currentRoomNumber) {
+    try {
+      await rpc('update_room', { p_room: params.roomId, p_floor: params.floorId, p_room_number: cleanNumber });
+      return true;
+    } catch (err: unknown) {
+      const e = err as ErrorLike;
+      if (e?.message?.includes('Could not find the function') || e?.code === 'NOT_FOUND') {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
+        if (!token) {
+          throw new ApiError('UNAUTHENTICATED', 'Please sign in again to edit rooms');
+        }
+        const res = await fetch('/api/property/update-room', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            roomId: params.roomId,
+            floorId: params.floorId,
+            roomNumber: cleanNumber,
+          }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new ApiError(res.status === 409 ? 'CONFLICT' : 'VALIDATION_ERROR', body.error || 'Failed to update room');
+        }
+        return true;
+      }
+      throw err;
+    }
+  }
+  return true;
 }
 
 /** Owner asks ZIPCO to approve an additional building. */

@@ -8,6 +8,7 @@ import { useAuth } from '../features/access/useAuth';
 import { Loading } from '../components/ui';
 import { AccountSuspended } from '../components/AccountSuspended';
 import { ResidentLogin } from '../features/resident-portal/ResidentLogin';
+import LandingPage from '../features/marketing/LandingPage';
 import { WrongPortal } from './WrongPortal';
 
 /** Requires a session; when `allow` is false, sends the user to their own home portal or shows WrongPortal. */
@@ -21,6 +22,15 @@ export function Gate({ allow, children }: { allow: boolean; children: ReactNode 
     const isResidentPort = typeof window !== 'undefined' && (window.location.port === '5000' || import.meta.env.VITE_PORTAL === 'resident' || isResidentRoute);
     if (isResidentPort) {
       return <ResidentLogin />;
+    }
+    const isIsolatedPortalRoute =
+      loc.pathname.startsWith('/superadmin') ||
+      loc.pathname.startsWith('/platformadmin') ||
+      loc.pathname.startsWith('/platform') ||
+      loc.pathname.startsWith('/chef') ||
+      loc.pathname.includes('/chef');
+    if (isIsolatedPortalRoute) {
+      return <LandingPage />;
     }
     return <Navigate to="/" state={{ from: loc.pathname }} replace />;
   }

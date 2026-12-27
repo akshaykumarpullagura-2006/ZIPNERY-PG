@@ -3,6 +3,7 @@ import type { ApiError } from '../../../lib/api';
 import { inr } from '../../../lib/format';
 import { ErrorBanner } from '../../../components/ui';
 import type { ResidentForm, TermsForm } from '../types';
+import { computeAdmissionDues } from './dues';
 
 export function ReviewStep({ res, terms, location, docCount, error }: {
   res: ResidentForm;
@@ -12,9 +13,7 @@ export function ReviewStep({ res, terms, location, docCount, error }: {
   docCount: number;
   error: ApiError | null;
 }) {
-  const disc = Number(terms.discount || 0);
-  const stdDues = Number(terms.monthly_rent || 0) + Number(terms.security_deposit || 0) + Number(terms.setup_fee || 0);
-  const netPayable = Math.max(0, stdDues - disc);
+  const { months, monthlyRent, rentTotal, discount: disc, netPayable } = computeAdmissionDues(terms);
 
   const rows: [string, string][] = [
     ['Resident', res.full_name],
@@ -22,7 +21,9 @@ export function ReviewStep({ res, terms, location, docCount, error }: {
     ['Email', res.email || '—'],
     ['Bed', location],
     ['Admission date', terms.admission_date],
-    ['Monthly rent', inr(terms.monthly_rent)],
+    ['Monthly rent', inr(monthlyRent)],
+    ['Months paying', months === 1 ? '1 month' : `${months} months`],
+    ...(months > 1 ? ([['Rent total', `${inr(rentTotal)} (${inr(monthlyRent)} × ${months})`]] as [string, string][]) : []),
     ['Security deposit', inr(terms.security_deposit)],
     ['Setup fee', inr(terms.setup_fee)],
     ...(disc > 0 ? ([['Admission discount', `- ${inr(disc)}`]] as [string, string][]) : []),

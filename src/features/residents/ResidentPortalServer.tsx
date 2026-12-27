@@ -291,6 +291,8 @@ Please sign in to view your room allotment, rent payment receipts, mess meals, n
         </Card>
       </div>
 
+      {accounts.error && <div className="mb-4"><ErrorBanner error={accounts.error} /></div>}
+
       {/* RESIDENT PORTAL ACCOUNTS DIRECTORY */}
       <Card
         title={

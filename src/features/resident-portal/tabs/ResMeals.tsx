@@ -8,9 +8,9 @@ import { useAsync, useMutation } from '../../../lib/hooks';
 import { cx } from '../../../lib/cx';
 import { addDays, fmtTime, isoDate } from '../../../lib/format';
 import { Async, Button, ErrorBanner, Toast } from '../../../components/ui';
-import { MEALS } from '../../kitchen/meals';
+import { getActiveMeals } from '../../kitchen/meals';
 import type { MealType } from '../../kitchen/types';
-import { listDayMenus, listMyMealAvailability, listMyMealReviews, setMealAvailability } from '../api';
+import { getMyMealTimings, listDayMenus, listMyMealAvailability, listMyMealReviews, setMealAvailability } from '../api';
 import type { ResidentProfile } from '../types';
 import { TopBar } from '../ui/Headers';
 import { MealReviewDrawer } from './MealReviewDrawer';
@@ -20,17 +20,19 @@ export function ResMeals({ p }: { p: ResidentProfile }) {
   const [toast, setToast] = useState<string | null>(null);
   const [review, setReview] = useState<{ id: string; meal: string; items: string } | null>(null);
   const menus = useAsync(() => listDayMenus(date), [date]);
+  const mealTimings = useAsync(() => getMyMealTimings(), []);
   const avail = useAsync(() => listMyMealAvailability(date), [date]);
   // Reload my ratings after the review drawer closes.
   const reviews = useAsync(() => listMyMealReviews(), [review]);
   const m = useMutation((meal: MealType, off: boolean) => setMealAvailability(date, meal, off));
+  const activeMeals = getActiveMeals(mealTimings.data);
   const now = new Date();
   const days = Array.from({ length: 5 }, (_, i) => addDays(isoDate(), i - 1));
 
   return (
     <>
       <TopBar title="Today's menu" />
-      <section className="resident-menu-showcase -mt-4 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 pt-6 pb-8 mb-4">
+      <section className="resident-menu-showcase -mt-4 lg:mt-0 -mx-4 lg:mx-0 px-4 lg:px-6 pt-6 pb-8 mb-4">
         <div className="relative z-10">
           <p className="resident-hero-eyebrow">Prepared for you</p>
           <h2 className="text-[24px] font-bold text-[#30271F] mt-1">A thoughtful table,<br />every day.</h2>
@@ -60,13 +62,15 @@ export function ResMeals({ p }: { p: ResidentProfile }) {
       <Async state={menus}>
         {(rows) => (
           <div className="space-y-3">
-            {MEALS.map((meal) => {
+            {activeMeals.map((meal) => {
               const menu = rows.find((r) => r.meal_type === meal.id);
               const off = (avail.data ?? []).find((a) => a.meal_type === meal.id)?.is_unavailable ?? false;
-              const cutoff = p.cutoffs?.[meal.id] ?? meal.start;
+              const cutoff = (meal.id !== 'snacks' ? p.cutoffs?.[meal.id] : undefined) ?? meal.start;
               const closed = now >= new Date(`${date}T${cutoff}`);
               const served = new Date(`${date}T${menu?.serving_end ?? meal.end}`) < now;
               const myReview = (reviews.data ?? []).find((r) => r.meal_menu_id === menu?.id);
+              const startTime = menu?.serving_start ?? meal.start;
+              const endTime = menu?.serving_end ?? meal.end;
               return (
                 <div key={meal.id} className="resident-meal-card p-4">
                   <div className="flex items-center justify-between">
@@ -74,9 +78,7 @@ export function ResMeals({ p }: { p: ResidentProfile }) {
                       <meal.icon className="size-5 text-warn" aria-hidden />
                       {meal.label}
                     </span>
-                    {menu?.serving_start && (
-                      <span className="text-[12px] text-muted">{fmtTime(menu.serving_start)} – {fmtTime(menu.serving_end)}</span>
-                    )}
+                    <span className="text-[12px] text-muted">{fmtTime(startTime)} – {fmtTime(endTime)}</span>
                   </div>
                   <p className="text-[13.5px] mt-2">{menu?.items ?? <span className="text-muted">Menu not published</span>}</p>
                   {menu?.change_reason && <p className="text-[12px] text-warn mt-1">Updated: {menu.change_reason}</p>}

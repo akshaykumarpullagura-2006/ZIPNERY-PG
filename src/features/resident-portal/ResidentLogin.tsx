@@ -8,10 +8,12 @@ import { ErrorBanner, Field, Input } from '../../components/ui';
 import { useAuth } from '../access/useAuth';
 import { claimPendingAccess, determinePortalRoute, getMyAccess } from '../access/api';
 import { signInWithPassword } from '../auth/api';
+import { ResidentJoinFlow } from './ResidentJoinFlow';
 import '../owner/owner-portal.css';
 
 export function ResidentLogin() {
   const { refreshAccess } = useAuth();
+  const [mode, setMode] = useState<'login' | 'join'>('login');
   const [identifier, setIdentifier] = useState(() => {
     try {
       return localStorage.getItem('zipnary_last_login_id') || '';
@@ -72,7 +74,7 @@ export function ResidentLogin() {
 
   return (
     <div className="owner-portal min-h-screen bg-[#F5F0E8] text-[#30271F] flex flex-col justify-center items-center p-4 selection:bg-[#343B2B] selection:text-white">
-      <div className="w-full max-w-md">
+      <div className={mode === 'join' ? 'w-full max-w-lg' : 'w-full max-w-md'}>
         {/* Resident Portal Branding Header */}
         <div className="text-center mb-6 space-y-2">
           <div className="size-12 rounded-2xl bg-[#343B2B] text-white flex items-center justify-center shadow-xs mx-auto mb-2">
@@ -87,7 +89,9 @@ export function ResidentLogin() {
           </p>
         </div>
 
-        {/* Resident Login Card */}
+        {mode === 'join' ? (
+          <ResidentJoinFlow onBackToLogin={() => setMode('login')} />
+        ) : (
         <div className="bg-[#FFFEFC] rounded-3xl border border-[#DED6CB] p-6 sm:p-8 shadow-xl relative overflow-hidden">
           <div className="absolute top-0 inset-x-0 h-1.5 bg-[#343B2B]" />
 
@@ -169,13 +173,19 @@ export function ResidentLogin() {
             </button>
           </form>
 
-          <div className="pt-6 border-t border-[#DED6CB] text-center text-xs text-[#77736B] mt-6 space-y-1">
-            <p className="font-medium text-[#30271F]">New resident?</p>
-            <p className="text-[11.5px] text-[#77736B]">
-              Your PG manager sets up your account during check-in.
-            </p>
+          <div className="pt-6 border-t border-[#DED6CB] text-center text-xs text-[#77736B] mt-6 space-y-2">
+            <p className="font-medium text-[#30271F]">New to PG?</p>
+            <button
+              type="button"
+              onClick={() => setMode('join')}
+              className="w-full h-10 rounded-full border border-[#343B2B] text-[#343B2B] hover:bg-[#EBF0E6]/60 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <span>Join a PG &amp; Request a Bed</span>
+              <ArrowRight className="size-3.5" />
+            </button>
           </div>
         </div>
+        )}
 
         {/* Quick Footer Watermark */}
         <p className="text-center text-[11px] uppercase tracking-wider text-[#A59D90] font-medium mt-6">

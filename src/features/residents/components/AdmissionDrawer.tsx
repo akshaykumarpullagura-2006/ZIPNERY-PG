@@ -1,10 +1,10 @@
-import { useState } from 'react';
-import { Check, Copy, KeyRound, MessageCircle, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, Copy, KeyRound, MessageCircle, Pencil, X } from 'lucide-react';
 import { useAsync, useMutation } from '../../../lib/hooks';
 import { fmtDate, inr } from '../../../lib/format';
-import { Async, Avatar, Badge, Button, Card, Drawer, ErrorBanner, Field, Input, Textarea } from '../../../components/ui';
+import { Async, Avatar, Badge, Button, Card, Drawer, ErrorBanner, Field, Input, Select, Textarea } from '../../../components/ui';
 import { ResidentDocuments } from '../../files/components/ResidentDocuments';
-import { listAdmissionCharges, reviewAdmission, setResidentPortalPassword } from '../api';
+import { listAdmissionCharges, reviewAdmission, setResidentPortalPassword, updatePendingAdmissionTerms } from '../api';
 import { formatResidentCode, type AdmissionCharge, type AdmissionRow } from '../types';
 import { getResidentPortalUrl } from '../../../lib/portals';
 import { buildWelcomeWhatsAppMessage, openWhatsApp } from '../../../lib/whatsapp';
@@ -19,8 +19,61 @@ export function AdmissionDrawer({ row, canApprove, onClose, onDone }: {
   const [notes, setNotes] = useState('');
   const [portalPass, setPortalPass] = useState('');
   const [createdCreds, setCreatedCreds] = useState<{ password: string; copied: boolean } | null>(null);
+  const [editingTerms, setEditingTerms] = useState(false);
+  const [terms, setTerms] = useState({
+    admissionDate: '',
+    monthlyRent: '0',
+    securityDeposit: '0',
+    setupFee: '0',
+    monthsPaying: '1',
+    messIncluded: true,
+  });
 
-  const m = useMutation((decision: 'approve' | 'reject') => reviewAdmission(row!.id, decision, notes || null));
+  useEffect(() => {
+    if (!row) return;
+    setEditingTerms(false);
+    setTerms({
+      admissionDate: row.admission_date,
+      monthlyRent: String(row.monthly_rent ?? 0),
+      securityDeposit: String(row.security_deposit ?? 0),
+      setupFee: String(row.setup_fee ?? 0),
+      monthsPaying: String(row.months_paying ?? 1),
+      messIncluded: Boolean(row.mess_included),
+    });
+  }, [row?.id, row?.admission_date, row?.monthly_rent, row?.security_deposit, row?.setup_fee, row?.months_paying, row?.mess_included]);
+
+  const parsedMonths = Math.min(60, Math.max(1, Math.floor(Number(terms.monthsPaying) || 1)));
+  const parsedTerms = {
+    admissionDate: terms.admissionDate,
+    monthlyRent: Math.max(0, Number(terms.monthlyRent) || 0),
+    securityDeposit: Math.max(0, Number(terms.securityDeposit) || 0),
+    setupFee: Math.max(0, Number(terms.setupFee) || 0),
+    monthsPaying: parsedMonths,
+    messIncluded: terms.messIncluded,
+  };
+
+  const termsDirty = Boolean(
+    row &&
+      (terms.admissionDate !== row.admission_date ||
+        parsedTerms.monthlyRent !== Number(row.monthly_rent) ||
+        parsedTerms.securityDeposit !== Number(row.security_deposit) ||
+        parsedTerms.setupFee !== Number(row.setup_fee) ||
+        parsedTerms.monthsPaying !== Number(row.months_paying ?? 1) ||
+        terms.messIncluded !== Boolean(row.mess_included)),
+  );
+
+  const saveTermsMutation = useMutation(async () => {
+    if (!row) return;
+    await updatePendingAdmissionTerms(row.id, parsedTerms);
+  });
+
+  const m = useMutation(async (decision: 'approve' | 'reject') => {
+    if (!row) return;
+    if (decision === 'approve' && termsDirty) {
+      await updatePendingAdmissionTerms(row.id, parsedTerms);
+    }
+    return reviewAdmission(row.id, decision, notes || null);
+  });
   const portalMutation = useMutation(async (password: string) => {
     if (!row) return;
     await setResidentPortalPassword({
@@ -41,7 +94,11 @@ export function AdmissionDrawer({ row, canApprove, onClose, onDone }: {
   if (!row) return null;
   const r = row.residents;
   const pending = row.status === 'pending_review';
-  const total = Number(row.monthly_rent) + Number(row.security_deposit) + Number(row.setup_fee);
+  const effectiveMonths = pending ? parsedTerms.monthsPaying : Math.max(1, Number(row.months_paying ?? 1));
+  const effectiveRentTotal = (pending ? parsedTerms.monthlyRent : Number(row.monthly_rent)) * effectiveMonths;
+  const total = pending
+    ? effectiveRentTotal + parsedTerms.securityDeposit + parsedTerms.setupFee
+    : effectiveRentTotal + Number(row.security_deposit) + Number(row.setup_fee);
   const decide = async (decision: 'approve' | 'reject', msg: string) => {
     if ((await m.run(decision)) !== undefined) {
       onDone(msg);
@@ -72,11 +129,12 @@ export function AdmissionDrawer({ row, canApprove, onClose, onDone }: {
     ['Building', row.buildings.name],
     ['Floor', row.floors.name ?? ''],
     ['Room / Bed', `Room ${row.rooms.room_number} / ${row.beds.bed_label}`],
-    ['Admission date', fmtDate(row.admission_date)],
-    ['Rent (monthly)', inr(row.monthly_rent)],
-    ['Security deposit', inr(row.security_deposit)],
-    ['Setup fee', inr(row.setup_fee)],
-    ['Mess', row.mess_included ? 'Included' : 'Not included'],
+    ['Admission date', fmtDate(pending ? parsedTerms.admissionDate : row.admission_date)],
+    ['Rent (monthly)', inr(pending ? parsedTerms.monthlyRent : row.monthly_rent)],
+    ['Billing duration', `${effectiveMonths} ${effectiveMonths === 1 ? 'month (Monthly)' : 'months'} · ${inr(effectiveRentTotal)}`],
+    ['Security deposit', inr(pending ? parsedTerms.securityDeposit : row.security_deposit)],
+    ['Setup fee', inr(pending ? parsedTerms.setupFee : row.setup_fee)],
+    ['Mess', (pending ? parsedTerms.messIncluded : row.mess_included) ? 'Included' : 'Not included'],
     ['Occupation', r.occupation ?? '—'],
     ['ID (last 4)', r.id_number_last4 ? `XXXX ${r.id_number_last4}` : '—'],
     ['Source', row.source ?? '—'],
@@ -129,19 +187,145 @@ export function AdmissionDrawer({ row, canApprove, onClose, onDone }: {
           </div>
         </div>
       </div>
-      <ErrorBanner error={m.error} />
-      <Card title="Request summary">
-        <dl className="grid grid-cols-2 gap-y-2 text-[13px]">
-          {summary.map(([k, v]) => (
-            <div key={k} className="contents">
-              <dt className="text-muted">{k}</dt>
-              <dd className="text-right font-medium">{v}</dd>
+      <ErrorBanner error={m.error || saveTermsMutation.error} />
+      <Card
+        title="Request summary"
+        action={
+          pending && canApprove ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setEditingTerms((v) => !v)}
+            >
+              <Pencil className="size-3.5" aria-hidden />
+              {editingTerms ? 'Done' : 'Edit money & terms'}
+            </Button>
+          ) : undefined
+        }
+      >
+        {editingTerms && pending && canApprove ? (
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="Monthly rent (₹)">
+                {(id) => (
+                  <Input
+                    id={id}
+                    type="number"
+                    min="0"
+                    value={terms.monthlyRent}
+                    onChange={(e) => setTerms({ ...terms, monthlyRent: e.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label="Security deposit (₹)">
+                {(id) => (
+                  <Input
+                    id={id}
+                    type="number"
+                    min="0"
+                    value={terms.securityDeposit}
+                    onChange={(e) => setTerms({ ...terms, securityDeposit: e.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label="Setup fee (₹)">
+                {(id) => (
+                  <Input
+                    id={id}
+                    type="number"
+                    min="0"
+                    value={terms.setupFee}
+                    onChange={(e) => setTerms({ ...terms, setupFee: e.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label="Admission date">
+                {(id) => (
+                  <Input
+                    id={id}
+                    type="date"
+                    value={terms.admissionDate}
+                    onChange={(e) => setTerms({ ...terms, admissionDate: e.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label="Billing duration (months)">
+                {(id) => (
+                  <Select
+                    id={id}
+                    value={['1', '2', '3', '6', '12'].includes(terms.monthsPaying) ? terms.monthsPaying : 'custom'}
+                    onChange={(e) =>
+                      setTerms({
+                        ...terms,
+                        monthsPaying: e.target.value === 'custom' ? '4' : e.target.value,
+                      })
+                    }
+                  >
+                    <option value="1">1 month (Monthly)</option>
+                    <option value="2">2 months</option>
+                    <option value="3">3 months</option>
+                    <option value="6">6 months</option>
+                    <option value="12">12 months</option>
+                    <option value="custom">Custom months</option>
+                  </Select>
+                )}
+              </Field>
+              {!['1', '2', '3', '6', '12'].includes(terms.monthsPaying) && (
+                <Field label="Custom months (1–60)">
+                  {(id) => (
+                    <Input
+                      id={id}
+                      type="number"
+                      min="1"
+                      max="60"
+                      value={terms.monthsPaying}
+                      onChange={(e) => setTerms({ ...terms, monthsPaying: e.target.value })}
+                    />
+                  )}
+                </Field>
+              )}
             </div>
-          ))}
-        </dl>
-        {pending && (
+            <label className="inline-flex items-center gap-2 text-[13px] font-medium text-ink cursor-pointer">
+              <input
+                type="checkbox"
+                checked={terms.messIncluded}
+                onChange={(e) => setTerms({ ...terms, messIncluded: e.target.checked })}
+                className="size-4 accent-[#343B2B] rounded cursor-pointer"
+              />
+              Mess included
+            </label>
+            <div className="flex items-center justify-between pt-2 border-t border-line gap-3">
+              <p className="text-[12px] text-muted">
+                Updated total: <strong className="text-ink tabular">{inr(total)}</strong>
+              </p>
+              <Button
+                size="sm"
+                busy={saveTermsMutation.busy}
+                disabled={!termsDirty || !terms.admissionDate}
+                onClick={async () => {
+                  if ((await saveTermsMutation.run()) !== undefined) {
+                    setEditingTerms(false);
+                    onDone('Admission terms updated');
+                  }
+                }}
+              >
+                Save changes
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <dl className="grid grid-cols-2 gap-y-2 text-[13px]">
+            {summary.map(([k, v]) => (
+              <div key={k} className="contents">
+                <dt className="text-muted">{k}</dt>
+                <dd className="text-right font-medium">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {pending && !editingTerms && (
           <p className="text-[12px] text-muted mt-3">
-            On approval: first month (pro-rated) + deposit + setup fee = up to {inr(total)} is billed.
+            On approval: {effectiveMonths} {effectiveMonths === 1 ? 'month' : 'months'} rent ({inr(effectiveRentTotal)}) + deposit + setup fee = {inr(total)} is billed.
           </p>
         )}
       </Card>

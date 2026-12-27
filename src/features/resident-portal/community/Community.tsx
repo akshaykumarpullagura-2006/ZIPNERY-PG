@@ -15,6 +15,7 @@ import { Async, Input } from '../../../components/ui';
 import { getChatOverview } from '../../community/api';
 import type { ChatOverview } from '../../community/types';
 import { TopBar } from '../ui/Headers';
+import { useResidentBase } from '../ui/nav';
 import { NewPostSheet } from './NewPostSheet';
 
 const CHANNEL_ICON: Record<string, { icon: LucideIcon; tone: string }> = {
@@ -28,19 +29,20 @@ const CHANNEL_ICON: Record<string, { icon: LucideIcon; tone: string }> = {
 /** Short chip label: the building-wide chat is "Everyone". */
 const chipLabel = (c: ChatOverview) => (c.kind === 'building' ? 'Everyone' : c.name);
 
-const FEATURES: { icon: LucideIcon; label: string; to: string; tone: string }[] = [
-  { icon: Newspaper, label: 'Notices', to: '/resident/notices', tone: 'bg-info-bg text-info' },
-  { icon: PackageSearch, label: 'Lost & Found', to: '/resident/community/lost-found', tone: 'bg-ok-bg text-ok' },
-  { icon: ShoppingCart, label: 'Marketplace', to: '/resident/community/marketplace', tone: 'bg-bad-bg text-bad' },
-  { icon: Vote, label: 'Polls', to: '/resident/community/polls', tone: 'bg-brand-50 text-brand-600' },
-  { icon: Cake, label: 'Birthdays', to: '/resident/community/birthdays', tone: 'bg-bad-bg text-bad' },
-  { icon: Lightbulb, label: 'Suggestions', to: '/resident/community/suggestions', tone: 'bg-info-bg text-info' },
-  { icon: Smile, label: 'Feedback', to: '/resident/community/feedback', tone: 'bg-warn-bg text-warn' },
-  { icon: LifeBuoy, label: 'Help Desk', to: '/resident/complaints', tone: 'bg-info-bg text-info' },
+const FEATURES: { icon: LucideIcon; label: string; path: string; tone: string }[] = [
+  { icon: Newspaper, label: 'Notices', path: '/notices', tone: 'bg-info-bg text-info' },
+  { icon: PackageSearch, label: 'Lost & Found', path: '/community/lost-found', tone: 'bg-ok-bg text-ok' },
+  { icon: ShoppingCart, label: 'Marketplace', path: '/community/marketplace', tone: 'bg-bad-bg text-bad' },
+  { icon: Vote, label: 'Polls', path: '/community/polls', tone: 'bg-brand-50 text-brand-600' },
+  { icon: Cake, label: 'Birthdays', path: '/community/birthdays', tone: 'bg-bad-bg text-bad' },
+  { icon: Lightbulb, label: 'Suggestions', path: '/community/suggestions', tone: 'bg-info-bg text-info' },
+  { icon: Smile, label: 'Feedback', path: '/community/feedback', tone: 'bg-warn-bg text-warn' },
+  { icon: LifeBuoy, label: 'Help Desk', path: '/complaints', tone: 'bg-info-bg text-info' },
 ];
 
 export function Community() {
   const nav = useNavigate();
+  const base = useResidentBase();
   const [search, setSearch] = useState('');
   const [newPost, setNewPost] = useState(false);
   const st = useAsync(() => getChatOverview(), []);
@@ -79,7 +81,7 @@ export function Community() {
                 return (
                   <button
                     key={c.id}
-                    onClick={() => nav(`/resident/community/chat/${c.id}`)}
+                    onClick={() => nav(`${base}/community/chat/${c.id}`)}
                     className="flex flex-col items-center gap-1.5 w-[68px] shrink-0 cursor-pointer"
                   >
                     <span className={cx('size-14 rounded-full grid place-items-center relative', tone)}>
@@ -91,7 +93,7 @@ export function Community() {
                 );
               })}
               <button
-                onClick={() => nav('/resident/notices?category=event')}
+                onClick={() => nav(`${base}/notices?category=event`)}
                 className="flex flex-col items-center gap-1.5 w-[68px] shrink-0 cursor-pointer"
               >
                 <span className="size-14 rounded-full grid place-items-center bg-bad-bg text-bad">
@@ -112,7 +114,7 @@ export function Community() {
                     return (
                       <li key={c.id}>
                         <button
-                          onClick={() => nav(`/resident/community/chat/${c.id}`)}
+                          onClick={() => nav(`${base}/community/chat/${c.id}`)}
                           className="w-full flex items-center gap-3 py-2.5 text-left cursor-pointer"
                         >
                           <span className={cx('size-12 rounded-full grid place-items-center shrink-0', tone)}>
@@ -146,8 +148,8 @@ export function Community() {
       <section>
         <h2 className="text-[16px] font-semibold mb-3">Community Features</h2>
         <div className="grid grid-cols-4 gap-y-4 gap-x-2 text-center">
-          {FEATURES.map(({ icon: Icon, label, to, tone }) => (
-            <button key={label} onClick={() => nav(to)} className="flex flex-col items-center gap-1.5 cursor-pointer">
+          {FEATURES.map(({ icon: Icon, label, path, tone }) => (
+            <button key={label} onClick={() => nav(`${base}${path}`)} className="flex flex-col items-center gap-1.5 cursor-pointer">
               <span className={cx('size-14 rounded-2xl grid place-items-center', tone)}>
                 <Icon className="size-6" aria-hidden />
               </span>
@@ -157,7 +159,7 @@ export function Community() {
         </div>
       </section>
 
-      {newPost && <NewPostSheet onClose={() => setNewPost(false)} onDone={(kind) => nav(`/resident/community/${kindSlug(kind)}`)} />}
+      {newPost && <NewPostSheet onClose={() => setNewPost(false)} onDone={(kind) => nav(`${base}/community/${kindSlug(kind)}`)} />}
     </>
   );
 }

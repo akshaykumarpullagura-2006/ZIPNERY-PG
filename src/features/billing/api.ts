@@ -6,9 +6,9 @@
  * - `record_payment` is idempotent on its key and issues a receipt number.
  * - Payments are never edited; `reverse_payment` marks one reversed and re-opens the charges it paid.
  */
-import { q, rpc } from '../../lib/api';
+import { q, rpc, toApiError } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
-import type { BillingResident, ChargeBalance, OpenCharge, Payment, RecordPaymentResult } from './types';
+import type { BillingResident, ChargeBalance, OpenCharge, Payment, PaymentSubmissionRow, RecordPaymentResult } from './types';
 
 /** Charge statuses that still have a balance. */
 const OPEN = ['unpaid', 'partially_paid'];
@@ -107,4 +107,80 @@ export function addCharge(c: { residentId: string; type: string; description: st
 /** Owner only. Keeps the original record, marks it reversed and re-opens the charges it paid. */
 export function reversePayment(paymentId: string, reason: string) {
   return rpc('reverse_payment', { p_payment: paymentId, p_reason: reason });
+}
+
+// ---------------------------------------------------------------- Payment Approvals & QR
+
+/** Lists resident payment proof submissions (RLS-scoped; optionally filtered by building). */
+export function listPaymentSubmissions(buildingId?: string | null): Promise<PaymentSubmissionRow[]> {
+  let b = supabase
+    .from('payment_submissions' as never)
+    .select(
+      'id,tenant_id,building_id,resident_id,amount,payment_method,transaction_reference,paid_at,notes,screenshot_path,extracted_details,status,reviewed_at,review_note,payment_transaction_id,created_at,residents(full_name,phone,resident_code),buildings(name)',
+    )
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (buildingId) b = b.eq('building_id', buildingId);
+  return q(b) as unknown as Promise<PaymentSubmissionRow[]>;
+}
+
+/** Returns a short-lived signed URL to view a private payment proof screenshot. */
+export async function getPaymentProofUrl(path: string): Promise<string> {
+  const { data, error } = await supabase.storage.from('payment-proofs').createSignedUrl(path, 300);
+  if (error) throw toApiError(error);
+  return data.signedUrl;
+}
+
+/** Approves (atomically records payment + receipt) or rejects a resident payment submission. */
+export async function reviewPaymentSubmission(
+  submissionId: string,
+  decision: 'approve' | 'reject',
+  note?: string | null,
+) {
+  const { data, error } = await (supabase.rpc as unknown as (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ data: unknown; error: { message?: string; code?: string } | null }>)('review_payment_submission', {
+    p_submission: submissionId,
+    p_decision: decision,
+    p_note: note ?? null,
+  });
+  if (error) throw toApiError(error);
+  return data;
+}
+
+/** Reads the tenant's current payment QR URL and UPI ID. */
+export async function getTenantPaymentQr(
+  tenantId: string,
+): Promise<{ payment_qr_url: string | null; payment_upi_id: string | null }> {
+  const row = await q<{ payment_qr_url: string | null; payment_upi_id: string | null } | null>(
+    supabase.from('tenants').select('payment_qr_url,payment_upi_id' as never).eq('id', tenantId).maybeSingle(),
+  );
+  return row ?? { payment_qr_url: null, payment_upi_id: null };
+}
+
+/** Uploads a PG payment QR image to `payment-qr-codes` and returns its public URL. */
+export async function uploadTenantPaymentQr(tenantId: string, file: File): Promise<string> {
+  if (file.size > 5 * 1024 * 1024) throw new Error('QR image must be 5 MB or smaller.');
+  const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+  const path = `${tenantId}/qr-${Date.now()}.${ext}`;
+  const { error } = await supabase.storage.from('payment-qr-codes').upload(path, file, {
+    contentType: file.type || 'image/png',
+    upsert: true,
+  });
+  if (error) throw toApiError(error);
+  const { data } = supabase.storage.from('payment-qr-codes').getPublicUrl(path);
+  return data.publicUrl;
+}
+
+/** Saves the PG payment QR URL and UPI ID on the tenant record. */
+export async function updateTenantPaymentQr(qrUrl: string | null, upiId: string | null): Promise<void> {
+  const { error } = await (supabase.rpc as unknown as (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ error: { message?: string; code?: string } | null }>)('update_tenant_payment_qr', {
+    p_qr_url: qrUrl,
+    p_upi_id: upiId,
+  });
+  if (error) throw toApiError(error);
 }

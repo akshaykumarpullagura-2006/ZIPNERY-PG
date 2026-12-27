@@ -8,7 +8,7 @@
  */
 import { q, rpc } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
-import type { KitchenReport, KitchenReportLine, KitchenReportLineInput, MealCount, MealReview, Menu, StockMovement, StockRow } from './types';
+import type { KitchenReport, KitchenReportLine, KitchenReportLineInput, MealCount, MealReview, MealTimings, Menu, StockMovement, StockRow } from './types';
 
 // ---------------------------------------------------------------- Meals
 
@@ -51,6 +51,37 @@ export function upsertMealMenu(m: MenuInput) {
     p_serving_end: m.servingEnd,
     p_change_reason: m.changeReason,
   });
+}
+
+/** Fetches the tenant's configured meal serving timings & snacks toggle. */
+export async function getMealTimings(tenantId: string): Promise<MealTimings | null> {
+  const { data, error } = await supabase
+    .from('meal_settings')
+    .select('breakfast_start,breakfast_end,lunch_start,lunch_end,snacks_enabled,snacks_start,snacks_end,dinner_start,dinner_end')
+    .eq('tenant_id', tenantId)
+    .maybeSingle();
+  if (error) throw error;
+  return data as unknown as MealTimings | null;
+}
+
+/** Saves the tenant's default meal serving timings & optional snacks toggle (owner only). */
+export async function saveMealTimings(tenantId: string, t: MealTimings) {
+  const { error } = await (supabase.rpc as unknown as (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ error: { message?: string; code?: string } | null }>)('update_meal_timings', {
+    p_tenant: tenantId,
+    p_breakfast_start: t.breakfast_start,
+    p_breakfast_end: t.breakfast_end,
+    p_lunch_start: t.lunch_start,
+    p_lunch_end: t.lunch_end,
+    p_dinner_start: t.dinner_start,
+    p_dinner_end: t.dinner_end,
+    p_snacks_enabled: t.snacks_enabled,
+    p_snacks_start: t.snacks_start,
+    p_snacks_end: t.snacks_end,
+  });
+  if (error) throw error;
 }
 
 /** Latest 500 reviews of meals served on or after `from`. */
