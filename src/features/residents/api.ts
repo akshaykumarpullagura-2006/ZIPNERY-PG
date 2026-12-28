@@ -506,6 +506,7 @@ export async function setResidentPortalPassword(params: {
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
 
+  let userId = '';
   const { data: signData, error: signErr } = await ephemeral.auth.signUp({
     email: targetEmail,
     password: params.password,
@@ -515,9 +516,23 @@ export async function setResidentPortalPassword(params: {
   });
 
   if (signErr) {
-    throw new Error(signErr.message || 'Failed to create resident portal account');
+    if (signErr.message?.toLowerCase().includes('already registered')) {
+      const { data: inData, error: inErr } = await ephemeral.auth.signInWithPassword({
+        email: targetEmail,
+        password: params.password,
+      });
+      if (inErr || !inData.user?.id) {
+        throw new Error(inErr?.message || signErr.message);
+      }
+      userId = inData.user.id;
+    } else {
+      throw new Error(signErr.message || 'Failed to create resident portal account');
+    }
+  } else if (signData.user?.id) {
+    userId = signData.user.id;
   }
-  if (!signData.user?.id) {
+
+  if (!userId) {
     throw new Error('Could not create resident portal user');
   }
 
@@ -526,13 +541,13 @@ export async function setResidentPortalPassword(params: {
     args: Record<string, unknown>,
   ) => Promise<{ error: { message?: string; code?: string } | null }>)('link_resident_portal_user', {
     p_resident: params.residentId,
-    p_user_id: signData.user.id,
+    p_user_id: userId,
   });
   if (linkErr) {
     throw new Error(linkErr.message || 'Failed to link resident portal account');
   }
 
-  return { ok: true, email: targetEmail, userId: signData.user.id };
+  return { ok: true, email: targetEmail, userId };
 }
 
 export async function manageResidentPortalAccess(params: {
