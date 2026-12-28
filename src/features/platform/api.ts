@@ -40,6 +40,7 @@ export function listTenants(): Promise<TenantAccount[]> {
         'id,tenant_code,business_name,email,phone,city,status,approved_at,created_at,' +
           'subscriptions(id,plan_id,status,trial_end,resident_limit,manager_limit,chef_limit,price_override,subscription_plans(name,monthly_price))',
       )
+      .in('status', ['active', 'suspended', 'banned', 'closed'])
       .order('created_at', { ascending: false }),
   ) as unknown as Promise<TenantAccount[]>;
 }
