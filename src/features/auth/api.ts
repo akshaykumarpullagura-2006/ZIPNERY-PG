@@ -5,27 +5,53 @@
 import { supabase } from '../../lib/supabase';
 import { CURRENT_PORTAL } from '../../lib/portals';
 
-/** Creates and saves an email/password account without sending any verification email. */
+/** Creates and saves an email/password account. Uses local /api/auth/register when available, else Supabase Auth signUp. */
 export async function signUpWithPassword(email: string, password: string, fullName: string) {
-  const res = await fetch('/api/auth/register', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, fullName }),
-  });
-  const contentType = res.headers.get('content-type') || '';
-  if (!contentType.includes('application/json')) {
-    return { error: 'Registration service unavailable. Please try again.', needsVerification: false };
-  }
-  const data = await res.json();
-  if (!res.ok || data.error) {
-    return { error: data.error || 'Failed to register account.', needsVerification: false };
+  try {
+    const res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, fullName }),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const data = await res.json();
+      if (!data.error) {
+        const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
+        if (!signInErr) {
+          return { error: null, needsVerification: false };
+        }
+        return { error: signInErr.message, needsVerification: false };
+      }
+      return { error: data.error, needsVerification: false };
+    }
+  } catch {
+    // Local /api/auth/register unavailable (e.g. static/Vercel hosting) — fall through to Supabase Auth
   }
 
-  const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
-  if (signInErr) {
-    return { error: signInErr.message, needsVerification: false };
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: { full_name: fullName, name: fullName },
+    },
+  });
+
+  if (error) {
+    if (error.message?.toLowerCase().includes('rate limit')) {
+      return {
+        error: "Email rate limit exceeded because 'Confirm email' is ON in Supabase. Turn OFF 'Confirm email' in Supabase Dashboard → Authentication → Providers → Email.",
+        needsVerification: false,
+      };
+    }
+    return { error: error.message, needsVerification: false };
   }
-  return { error: null, needsVerification: false };
+
+  if (data?.session) {
+    return { error: null, needsVerification: false };
+  }
+
+  return { error: null, needsVerification: true };
 }
 
 /** Signs in with either email or mobile number (User ID). */
