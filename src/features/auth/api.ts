@@ -60,19 +60,38 @@ export async function signInWithPassword(identifier: string, password: string) {
 
   // If user entered a mobile number, resolve it to their account email
   if (!email.includes('@')) {
+    let resolved = false;
     try {
       const res = await fetch('/api/auth/resolve-identifier', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: email, portal: CURRENT_PORTAL?.id }),
       });
-      const data = await res.json();
-      if (!res.ok || data.error || !data.email) {
-        return data.error || 'Invalid Login ID or Password. Please check and try again.';
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const data = await res.json();
+        if (!res.ok || data.error || !data.email) {
+          return data.error || 'Invalid Login ID or Password. Please check and try again.';
+        }
+        email = data.email;
+        resolved = true;
       }
-      email = data.email;
     } catch {
-      return 'Invalid Login ID or Password. Please check and try again.';
+      // Static/Vercel hosting without /api/auth/resolve-identifier — fall back to RPC below
+    }
+
+    if (!resolved) {
+      const { data: rpcData, error: rpcErr } = await (supabase.rpc as unknown as (
+        fn: string,
+        args: Record<string, unknown>,
+      ) => Promise<{ data: { email?: string; error?: string } | null; error: { message?: string } | null }>)(
+        'resolve_login_identifier',
+        { p_identifier: email, p_portal: CURRENT_PORTAL?.id || null },
+      );
+      if (rpcErr || !rpcData || rpcData.error || !rpcData.email) {
+        return rpcData?.error || 'Invalid Login ID or Password. Please check and try again.';
+      }
+      email = rpcData.email;
     }
   }
 

@@ -500,6 +500,25 @@ export async function setResidentPortalPassword(params: {
       ? params.email.trim().toLowerCase()
       : `${cleanPhone || params.residentId}@resident.zipnary.internal`;
 
+  // Try updating password for an already-linked resident first (avoids 422 on signUp).
+  const { error: preResetErr } = await (supabase.rpc as unknown as (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ error: { message?: string; code?: string } | null }>)('reset_resident_portal_password', {
+    p_resident: params.residentId,
+    p_new_password: params.password,
+  });
+  if (!preResetErr) {
+    return { ok: true, email: targetEmail };
+  }
+  if (
+    preResetErr.message &&
+    !preResetErr.message.includes('no linked portal account') &&
+    !preResetErr.message.includes('Could not find the function')
+  ) {
+    throw new Error(preResetErr.message);
+  }
+
   const ephemeral = createClient(
     import.meta.env.VITE_SUPABASE_URL as string,
     import.meta.env.VITE_SUPABASE_ANON_KEY as string,
