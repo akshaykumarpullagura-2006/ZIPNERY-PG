@@ -517,12 +517,23 @@ export async function setResidentPortalPassword(params: {
 
   if (signErr) {
     if (signErr.message?.toLowerCase().includes('already registered')) {
+      const { error: resetErr } = await (supabase.rpc as unknown as (
+        fn: string,
+        args: Record<string, unknown>,
+      ) => Promise<{ error: { message?: string; code?: string } | null }>)('reset_resident_portal_password', {
+        p_resident: params.residentId,
+        p_new_password: params.password,
+      });
+      if (!resetErr) {
+        return { ok: true, email: targetEmail };
+      }
+
       const { data: inData, error: inErr } = await ephemeral.auth.signInWithPassword({
         email: targetEmail,
         password: params.password,
       });
       if (inErr || !inData.user?.id) {
-        throw new Error(inErr?.message || signErr.message);
+        throw new Error(resetErr.message || inErr?.message || signErr.message);
       }
       userId = inData.user.id;
     } else {
