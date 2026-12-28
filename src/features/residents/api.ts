@@ -8,6 +8,7 @@
  * 3. The resident signs up with the email on file and is linked by `claim_pending_access`.
  * 4. `checkout_resident` releases the bed; history is kept.
  */
+import { createClient } from '@supabase/supabase-js';
 import { q, rpc } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
 import { registerResidents } from '../../lib/residentCode';
@@ -473,14 +474,65 @@ export async function setResidentPortalPassword(params: {
   password: string;
   tenantId?: string;
 }) {
-  const res = await fetch('/api/auth/set-resident-password', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
+  try {
+    const res = await fetch('/api/auth/set-resident-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const data = await res.json();
+      if (res.ok && !data.error) return data;
+      if (res.status < 500) throw new Error(data.error || 'Failed to save resident password');
+    }
+  } catch (err) {
+    if (err instanceof Error && !err.message.toLowerCase().includes('fetch')) {
+      throw err;
+    }
+  }
+
+  // Fallback for static/Vercel hosting where /api/auth/set-resident-password is unavailable:
+  // Use an isolated in-memory Supabase client so the owner's active session is never overwritten.
+  const cleanPhone = (params.phone || '').replace(/\D/g, '').slice(-10);
+  const targetEmail =
+    params.email && params.email.includes('@')
+      ? params.email.trim().toLowerCase()
+      : `${cleanPhone || params.residentId}@resident.zipnary.internal`;
+
+  const ephemeral = createClient(
+    import.meta.env.VITE_SUPABASE_URL as string,
+    import.meta.env.VITE_SUPABASE_ANON_KEY as string,
+    { auth: { persistSession: false, autoRefreshToken: false } },
+  );
+
+  const { data: signData, error: signErr } = await ephemeral.auth.signUp({
+    email: targetEmail,
+    password: params.password,
+    options: {
+      data: { full_name: params.fullName || 'Resident', role: 'resident' },
+    },
   });
-  const data = await res.json();
-  if (!res.ok || data.error) throw new Error(data.error || 'Failed to save resident password');
-  return data;
+
+  if (signErr) {
+    throw new Error(signErr.message || 'Failed to create resident portal account');
+  }
+  if (!signData.user?.id) {
+    throw new Error('Could not create resident portal user');
+  }
+
+  const { error: linkErr } = await (supabase.rpc as unknown as (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ error: { message?: string; code?: string } | null }>)('link_resident_portal_user', {
+    p_resident: params.residentId,
+    p_user_id: signData.user.id,
+  });
+  if (linkErr) {
+    throw new Error(linkErr.message || 'Failed to link resident portal account');
+  }
+
+  return { ok: true, email: targetEmail, userId: signData.user.id };
 }
 
 export async function manageResidentPortalAccess(params: {
