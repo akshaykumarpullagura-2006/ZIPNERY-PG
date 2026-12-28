@@ -5,53 +5,27 @@
 import { supabase } from '../../lib/supabase';
 import { CURRENT_PORTAL } from '../../lib/portals';
 
-/** Creates and saves an email/password account. Ensures email is confirmed and user is logged in. */
+/** Creates and saves an email/password account without sending any verification email. */
 export async function signUpWithPassword(email: string, password: string, fullName: string) {
-  // Always derive redirect URL dynamically from current browser origin (works for any domain or port)
-  const currentOrigin = typeof window !== 'undefined' && window.location.origin ? window.location.origin : '';
-  const dynamicRedirectUrl = currentOrigin ? `${currentOrigin}/` : undefined;
-
-  try {
-    const res = await fetch('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, fullName }),
-    });
-    const contentType = res.headers.get('content-type') || '';
-    if (res.ok && contentType.includes('application/json')) {
-      const data = await res.json();
-      if (!data.error) {
-        // Automatically sign in with the saved credentials so the session is immediately active
-        const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
-        if (!signInErr) {
-          return { error: null, needsVerification: false };
-        }
-      }
-    }
-  } catch {
-    // Local / server proxy unavailable, proceed with direct Supabase Auth
-  }
-
-  // Direct Supabase Auth client signup with dynamic redirect URL
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password,
-    options: {
-      data: { full_name: fullName, name: fullName },
-      emailRedirectTo: dynamicRedirectUrl,
-    },
+  const res = await fetch('/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, fullName }),
   });
-
-  if (error) {
-    return { error: error.message, needsVerification: false };
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    return { error: 'Registration service unavailable. Please try again.', needsVerification: false };
+  }
+  const data = await res.json();
+  if (!res.ok || data.error) {
+    return { error: data.error || 'Failed to register account.', needsVerification: false };
   }
 
-  // If Supabase has "Confirm email" disabled, session is already active
-  if (data?.session) {
-    return { error: null, needsVerification: false };
+  const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
+  if (signInErr) {
+    return { error: signInErr.message, needsVerification: false };
   }
-
-  return { error: null, needsVerification: true };
+  return { error: null, needsVerification: false };
 }
 
 /** Signs in with either email or mobile number (User ID). */

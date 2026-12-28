@@ -340,7 +340,6 @@ function authApiPlugin() {
             await supabaseAdmin.from('profiles').upsert({
               id: user.id,
               full_name: name,
-              email: cleanEmail,
             });
 
             return json({ ok: true, email: cleanEmail, userId: user.id });
