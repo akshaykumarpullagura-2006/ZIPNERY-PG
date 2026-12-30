@@ -563,7 +563,7 @@ function authApiPlugin() {
             if (user) {
               const { data: updated, error: uErr } = await supabaseAdmin.auth.admin.updateUserById(user.id, {
                 password,
-                user_metadata: { full_name: rName || user.user_metadata?.full_name || 'Resident', phone: cleanPhone, role: 'resident' },
+                user_metadata: { full_name: rName || user.user_metadata?.full_name || 'Resident', phone: cleanPhone, role: 'resident', must_change_password: true },
               });
               if (uErr) return json({ error: uErr.message }, 400);
               user = updated.user;
@@ -572,7 +572,7 @@ function authApiPlugin() {
                 email: userEmail,
                 password,
                 email_confirm: true,
-                user_metadata: { full_name: rName || 'Resident', phone: cleanPhone, role: 'resident' },
+                user_metadata: { full_name: rName || 'Resident', phone: cleanPhone, role: 'resident', must_change_password: true },
               });
               if (cErr) return json({ error: cErr.message }, 400);
               user = created.user;

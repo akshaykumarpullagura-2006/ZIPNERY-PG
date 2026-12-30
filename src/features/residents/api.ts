@@ -530,7 +530,7 @@ export async function setResidentPortalPassword(params: {
     email: targetEmail,
     password: params.password,
     options: {
-      data: { full_name: params.fullName || 'Resident', role: 'resident' },
+      data: { full_name: params.fullName || 'Resident', role: 'resident', must_change_password: true },
     },
   });
 

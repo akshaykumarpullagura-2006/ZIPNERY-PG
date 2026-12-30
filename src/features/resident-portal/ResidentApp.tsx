@@ -28,12 +28,13 @@ import { ResProfile } from './tabs/ResProfile';
 import { BottomNav } from './ui/BottomNav';
 import { BrandHeader } from './ui/Headers';
 import { DesktopSidebar } from './ui/SideMenu';
+import { ResidentForcePasswordChange } from './components/ResidentForcePasswordChange';
 import { AccountSuspended } from '../../components/AccountSuspended';
 import { formatResidentCode } from '../../lib/residentCode';
 import './resident-portal.css';
 
 export default function ResidentApp() {
-  const { staff, isSuspended } = useAuth();
+  const { session, staff, isSuspended } = useAuth();
   if (isSuspended) return <AccountSuspended />;
   const { buildingId, building } = useBuilding();
   const [selectedResId, setSelectedResId] = useState<string>('');
@@ -43,6 +44,10 @@ export default function ResidentApp() {
     () => (staff && buildingId ? listActiveResidents(buildingId) : Promise.resolve([] as ResidentRow[])),
     [staff, buildingId]
   );
+
+  if (!staff && session?.user?.user_metadata?.must_change_password === true) {
+    return <ResidentForcePasswordChange />;
+  }
 
   if (prof.error && !staff) return <LoadError error={prof.error} retry={prof.reload} />;
   if (prof.loading && !prof.data && !staff) {
